@@ -1,13 +1,15 @@
 // Integrações (Jira e agendas): conversa com a função "integracoes" do Supabase, que guarda os tokens
 // e busca os dados lá fora. O navegador nunca vê o token do Jira nem o link secreto da agenda.
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { EventoGoogle } from '../domain/agenda';
 import type { TarefaJira } from '../domain/jira';
 
 export interface Integracao {
   id: string;
   tipo: 'jira' | 'agenda';
   nome: string;
-  config: { site?: string; email?: string; jql?: string; quem?: string; cor?: string };
+  /** fonte 'google': agenda conectada pelo botão (sem fonte: link iCal) */
+  config: { site?: string; email?: string; jql?: string; quem?: string; cor?: string; fonte?: 'google' };
   criado: string;
 }
 
@@ -17,14 +19,19 @@ export type NovaIntegracao =
   | { tipo: 'agenda'; nome: string; cor: string; segredo: string };
 
 export interface LoteJiraResposta { id: string; site: string; tarefas?: TarefaJira[]; erro?: string }
-export interface AgendaResposta { id: string; ics?: string; erro?: string }
+export interface AgendaResposta { id: string; ics?: string; google?: EventoGoogle[]; erro?: string }
+/** o que o Google mandou de volta para o PanicBoard, guardado até a conta abrir */
+export interface RetornoGoogle { code?: string; state: string; erro?: string }
 
 export interface Integracoes {
   listar(): Promise<Integracao[]>;
   salvar(d: NovaIntegracao): Promise<Integracao[]>;
   remover(id: string): Promise<void>;
   jira(): Promise<LoteJiraResposta[]>;
-  agenda(): Promise<AgendaResposta[]>;
+  agenda(janela: { de: number; ate: number }): Promise<AgendaResposta[]>;
+  /** endereço do Google para pedir a permissão; volta: este PanicBoard */
+  googleInicio(volta: string): Promise<string>;
+  googleConcluir(r: RetornoGoogle & { cor: string }): Promise<Integracao[]>;
 }
 
 export function integracoesSupabase(db: SupabaseClient): Integracoes {
@@ -48,6 +55,8 @@ export function integracoesSupabase(db: SupabaseClient): Integracoes {
       if (error) throw new Error('Não consegui remover. Tente de novo.');
     },
     async jira() { return (await chamar<{ lotes: LoteJiraResposta[] }>({ acao: 'jira' })).lotes; },
-    async agenda() { return (await chamar<{ agendas: AgendaResposta[] }>({ acao: 'agenda' })).agendas; },
+    async agenda(janela) { return (await chamar<{ agendas: AgendaResposta[] }>({ acao: 'agenda', ...janela })).agendas; },
+    async googleInicio(volta) { return (await chamar<{ url: string }>({ acao: 'google-inicio', volta })).url; },
+    async googleConcluir(r) { return (await chamar<{ integracoes: Integracao[] }>({ acao: 'google-concluir', ...r })).integracoes; },
   };
 }

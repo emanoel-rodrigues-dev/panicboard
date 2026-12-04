@@ -1,4 +1,4 @@
-// Ponte entre o PanicBoard e os serviços de fora: Jira Cloud e agendas pelo link iCal.
+// Ponte entre o PanicBoard e os serviços de fora: Jira Cloud e agendas (link iCal ou o botão do Google).
 // O navegador não consegue chamar esses serviços direto (eles não liberam CORS) e não deve ver os tokens:
 // esta função guarda o segredo, testa a conexão antes de salvar e só devolve os dados. Nada é escrito no Jira.
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.118.0';
@@ -103,6 +103,113 @@ async function lerIcs(link: string): Promise<string> {
   return texto;
 }
 
+/* ---------- Google Agenda (botão) ---------- */
+// OAuth com o cliente que quem instala cria no Google Cloud (GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET nos segredos da função).
+// O Google devolve a pessoa para o próprio PanicBoard (endereço cadastrado no cliente), e o app manda o código para cá.
+// O "state" assinado leva quem pediu: só a mesma conta do PanicBoard conclui. O token guardado só lê os eventos.
+
+const ESCOPO_GOOGLE = 'https://www.googleapis.com/auth/calendar.events.readonly';
+const enc = new TextEncoder();
+const b64url = (b: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+function chavesGoogle() {
+  const id = Deno.env.get('GOOGLE_CLIENT_ID'), segredo = Deno.env.get('GOOGLE_CLIENT_SECRET');
+  if (!id || !segredo) throw new Falha('O botão do Google não está ligado neste PanicBoard (faltam as chaves do Google na função). Use o link iCal ou veja o README.');
+  return { id, segredo };
+}
+
+async function assinar(segredo: string, texto: string) {
+  const k = await crypto.subtle.importKey('raw', enc.encode(segredo), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return b64url(await crypto.subtle.sign('HMAC', k, enc.encode(texto)));
+}
+
+/** volta: o endereço do PanicBoard (https, ou localhost no desenvolvimento), sem # nem ? */
+function voltaPermitida(texto: string) {
+  let u: URL;
+  try { u = new URL(texto); } catch { throw new Falha('Endereço de volta inválido.'); }
+  const local = u.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(u.hostname);
+  if ((u.protocol !== 'https:' && !local) || u.search || u.hash || u.username) throw new Falha('Endereço de volta inválido.');
+  return u.toString();
+}
+
+async function googleInicio(uid: string, volta: string) {
+  const { id, segredo } = chavesGoogle();
+  const r = voltaPermitida(volta);
+  const n = crypto.randomUUID();
+  const dados = b64url(enc.encode(JSON.stringify({ u: uid, r, n, e: Date.now() + 15 * 60e3 })));
+  const state = `pbg.${dados}.${await assinar(segredo, dados)}`;
+  const verificador = await assinar(segredo, `pkce:${n}`);
+  const u = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  for (const [k, v] of Object.entries({
+    client_id: id, redirect_uri: r, response_type: 'code', scope: ESCOPO_GOOGLE, access_type: 'offline', prompt: 'consent', state,
+    code_challenge: b64url(await crypto.subtle.digest('SHA-256', enc.encode(verificador))), code_challenge_method: 'S256',
+  })) u.searchParams.set(k, v);
+  return { url: u.toString() };
+}
+
+async function tokenGoogle(corpo: Record<string, string>) {
+  const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', body: new URLSearchParams(corpo), signal: AbortSignal.timeout(TEMPO) });
+  const d = await r.json().catch(() => ({}));
+  if (d.error === 'invalid_grant') throw new Falha(corpo.grant_type === 'refresh_token'
+    ? 'O Google desconectou esta agenda (a permissão foi retirada). Remova e conecte de novo.'
+    : 'O Google não aceitou o retorno (pode ter demorado demais). Tente conectar de novo.');
+  if (d.error === 'invalid_client') throw new Falha('O Google não reconheceu as chaves desta instalação (GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET da função).', 502);
+  if (!r.ok || !d.access_token) throw new Falha(`O Google respondeu ${r.status}. Tente de novo em alguns minutos.`, 502);
+  return d as { access_token: string; refresh_token?: string; scope?: string };
+}
+
+async function acessoGoogle(refresh: string) {
+  const { id, segredo } = chavesGoogle();
+  return (await tokenGoogle({ client_id: id, client_secret: segredo, refresh_token: refresh, grant_type: 'refresh_token' })).access_token;
+}
+
+const CAMPOS_GOOGLE = 'summary,nextPageToken,items(id,status,eventType,summary,description,location,start,end,hangoutLink,conferenceData/entryPoints(entryPointType,uri),attendees(self,responseStatus))';
+
+/** eventos da agenda principal entre de e ate, com as repetições já abertas */
+async function eventosGoogle(acesso: string, de: number, ate: number, max = 2500) {
+  const itens: unknown[] = [];
+  let conta = '', pagina: string | undefined;
+  do {
+    const u = new URL('https://www.googleapis.com/calendar/v3/calendars/primary/events');
+    for (const [k, v] of Object.entries({ singleEvents: 'true', orderBy: 'startTime', timeMin: new Date(de).toISOString(), timeMax: new Date(ate).toISOString(), maxResults: String(Math.min(250, max)), fields: CAMPOS_GOOGLE })) u.searchParams.set(k, v);
+    if (pagina) u.searchParams.set('pageToken', pagina);
+    const r = await fetch(u, { headers: { Authorization: `Bearer ${acesso}` }, signal: AbortSignal.timeout(TEMPO) });
+    if (r.status === 401 || r.status === 403) throw new Falha('O Google não deixou ler a agenda. Remova e conecte de novo, marcando a permissão de ver os eventos.');
+    if (!r.ok) throw new Falha(`O Google Agenda respondeu ${r.status}. Tente de novo em alguns minutos.`, 502);
+    const d = await r.json();
+    conta ||= String(d.summary ?? '');
+    itens.push(...(d.items ?? []));
+    pagina = d.nextPageToken;
+  } while (pagina && itens.length < max);
+  return { conta, itens: itens.slice(0, max) };
+}
+
+async function googleConcluir(db: SupabaseClient, uid: string, c: Record<string, unknown>) {
+  const { id, segredo } = chavesGoogle();
+  const [prefixo, dados, assinatura] = String(c.state ?? '').split('.');
+  if (prefixo !== 'pbg' || !dados || assinatura !== await assinar(segredo, dados)) throw new Falha('Retorno do Google inválido. Tente conectar de novo.');
+  const st = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(dados.replace(/-/g, '+').replace(/_/g, '/')), (ch) => ch.charCodeAt(0))));
+  if (st.u !== uid) throw new Falha('Essa conexão foi começada por outra conta do PanicBoard.', 403);
+  if (Date.now() > st.e) throw new Falha('A conexão com o Google demorou demais. Tente de novo.');
+  if (c.erro) throw new Falha(c.erro === 'access_denied' ? 'Você não deu a permissão no Google. Nada foi conectado.' : 'O Google não completou a conexão. Tente de novo.');
+  const t = await tokenGoogle({
+    code: String(c.code ?? ''), client_id: id, client_secret: segredo, redirect_uri: st.r, grant_type: 'authorization_code', code_verifier: await assinar(segredo, `pkce:${st.n}`),
+  });
+  if (!(t.scope ?? '').split(' ').includes(ESCOPO_GOOGLE)) throw new Falha('Falta a permissão de ver os eventos da agenda: conecte de novo e marque essa opção no Google.');
+  if (!t.refresh_token) throw new Falha('O Google não mandou a permissão duradoura. Tente conectar de novo.', 502);
+  const agora = Date.now();
+  const { conta } = await eventosGoogle(t.access_token, agora, agora + 24 * 3600e3, 1); // testa a leitura
+  const nome = (conta || 'Google Agenda').slice(0, 80);
+  const ja = (await minhas(db, uid, 'agenda')).find((l) => l.config.fonte === 'google' && l.nome === nome);
+  const cor = /^#[0-9a-f]{6}$/.test(String(c.cor)) ? String(c.cor) : '#3b6fa3';
+  const q = ja
+    ? db.from('integracoes').update({ segredo: t.refresh_token }).eq('user_id', uid).eq('id', ja.id)
+    : db.from('integracoes').insert({ user_id: uid, tipo: 'agenda', nome, config: { fonte: 'google', cor }, segredo: t.refresh_token });
+  const { data, error } = await q.select('id, tipo, nome, config, criado');
+  if (error) throw error;
+  return { integracoes: data };
+}
+
 /* ---------- ações ---------- */
 
 interface Linha { id: string; tipo: 'jira' | 'agenda'; nome: string; config: Record<string, string>; segredo: string }
@@ -175,9 +282,14 @@ async function jira(db: SupabaseClient, uid: string) {
   return { lotes };
 }
 
-async function agenda(db: SupabaseClient, uid: string) {
+/** de/ate: a janela que a tela mostra (no máximo 62 dias); sem eles, de ontem a daqui a 16 dias */
+async function agenda(db: SupabaseClient, uid: string, c: Record<string, unknown>) {
+  const ok = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+  let de = Date.now() - 24 * 3600e3, ate = de + 17 * 24 * 3600e3;
+  if (ok(c.de) && ok(c.ate) && (c.ate as number) > (c.de as number)) { de = c.de as number; ate = Math.min(c.ate as number, de + 62 * 24 * 3600e3); }
   const agendas = await Promise.all((await minhas(db, uid, 'agenda')).map(async (l) => {
     try {
+      if (l.config.fonte === 'google') return { id: l.id, google: (await eventosGoogle(await acessoGoogle(l.segredo), de, ate)).itens };
       return { id: l.id, ics: await lerIcs(l.segredo) };
     } catch (e) {
       if (!(e instanceof Falha)) console.error(e);
@@ -198,7 +310,9 @@ Deno.serve(async (req) => {
     switch (corpo.acao) {
       case 'salvar': return json(await salvar(db, data.user.id, corpo));
       case 'jira': return json(await jira(db, data.user.id));
-      case 'agenda': return json(await agenda(db, data.user.id));
+      case 'agenda': return json(await agenda(db, data.user.id, corpo));
+      case 'google-inicio': return json(await googleInicio(data.user.id, String(corpo.volta ?? '')));
+      case 'google-concluir': return json(await googleConcluir(db, data.user.id, corpo));
       default: throw new Falha('Ação desconhecida.');
     }
   } catch (e) {

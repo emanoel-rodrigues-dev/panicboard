@@ -90,7 +90,23 @@ As integrações precisam do Supabase: o Jira e o Google não deixam o navegador
 2. Publique a função: `supabase functions deploy integracoes`.
 3. No app, abra **Quadro → Integrações**:
    - **Jira:** os endereços (`empresa.atlassian.net`, um por linha: se o seu e-mail participa de vários Jiras, coloque todos), o e-mail da conta e um [token de API](https://id.atlassian.com/manage-profile/security/api-tokens) comum, **sem escopos** (o token com escopos usa outro endereço da API e não funciona aqui). Cada endereço é testado antes de salvar. Para conectar mais Jiras com o mesmo e-mail depois, o token pode ficar em branco: vale o já salvo. A busca (JQL) é opcional; em branco, vêm as tarefas atribuídas a você que não estão concluídas e as concluídas nas últimas 2 semanas. O Jira é lido ao abrir o app, a cada 10 minutos e no botão "Sincronizar agora".
-   - **Agenda:** um link só basta, porque a agenda principal já traz as reuniões de todos os projetos (use mais de um se tiver contas Google diferentes). No Google Agenda, o link fica em Configurações › a agenda › Integrar agenda › **Endereço secreto no formato iCal**. No Outlook, em Configurações › Calendário › Calendários compartilhados › Publicar um calendário (link ICS). Em conta de empresa, o administrador pode ter desligado esse link.
+   - **Agenda pelo botão "Conectar com o Google"** (opcional, veja abaixo como ligar): você autoriza no Google e o PanicBoard passa a ler os eventos da sua agenda principal, só leitura. Remover a agenda no app apaga a permissão guardada; para tirar também do lado do Google, use [myaccount.google.com/connections](https://myaccount.google.com/connections).
+   - **Agenda pelo link iCal:** um link só basta, porque a agenda principal já traz as reuniões de todos os projetos (use mais de um se tiver contas Google diferentes). No Google Agenda, o link fica em Configurações › a agenda › Integrar agenda › **Endereço secreto no formato iCal**. No Outlook, em Configurações › Calendário › Calendários compartilhados › Publicar um calendário (link ICS). Em conta de empresa, o administrador pode ter desligado esse link.
+
+#### Ligar o botão do Google
+
+Cada instalação usa o próprio cliente OAuth do Google (as chaves ficam só na sua função):
+
+1. No [Google Cloud](https://console.cloud.google.com/), crie um projeto e ative a **Google Calendar API**.
+2. Crie o cliente OAuth do tipo **Web application**. Se só você vai usar, prefira o **modo Pessoal** ([console.cloud.google.com/auth/overview/personal](https://console.cloud.google.com/auth/overview/personal)): só a sua conta Google consegue autorizar, sem a tela de "app não verificado" e sem a permissão vencer em 7 dias. No modo comum, o app em "Testing" perde a permissão a cada 7 dias.
+3. Em **Authorized redirect URIs**, coloque o endereço do seu PanicBoard com a barra no fim (ex.: `https://panicboard.seudominio.dev/`) e, para testar no computador, `http://localhost:5313/`.
+4. Guarde as chaves nos segredos da função e publique de novo:
+   ```bash
+   supabase secrets set GOOGLE_CLIENT_ID=… GOOGLE_CLIENT_SECRET=…
+   supabase functions deploy integracoes
+   ```
+
+Sem essas chaves, o botão avisa que não está ligado e o link iCal continua funcionando.
 
 ### Supabase local, no Docker
 

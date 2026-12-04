@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { momento, porDia, projetoDaReuniao, type Reuniao } from './agenda';
+import { momento, porDia, projetoDaReuniao, reunioesDoGoogle, type EventoGoogle, type Reuniao } from './agenda';
 import type { Projeto } from './tipos';
 import { reunioesDoIcs } from './ics';
 
@@ -162,5 +162,38 @@ describe('projeto da reunião', () => {
   it('sem citação ou só de projeto arquivado: null', () => {
     expect(de('Planejamento da sprint')).toBeNull();
     expect(de('Migração do Legado')).toBeNull();
+  });
+});
+
+describe('agenda pelo Google (botão)', () => {
+  const ev = (e: Partial<EventoGoogle>): EventoGoogle => ({ id: 'e1', summary: 'Daily', start: { dateTime: '2026-12-04T09:00:00-03:00' }, end: { dateTime: '2026-12-04T09:15:00-03:00' }, ...e });
+
+  it('converte horário, título, local e o link do Meet', () => {
+    const [r] = reunioesDoGoogle([ev({ location: 'Sala 2', description: 'pauta', hangoutLink: 'https://meet.google.com/abc-defg-hij' })], 'g1');
+    expect(r).toEqual({ id: 'g1:e1', titulo: 'Daily', inicio: Date.parse('2026-12-04T12:00:00Z'), fim: Date.parse('2026-12-04T12:15:00Z'), diaInteiro: false, local: 'Sala 2', link: 'https://meet.google.com/abc-defg-hij', agenda: 'g1', descricao: 'pauta' });
+  });
+
+  it('link do Teams ou Zoom: da conferência ou do texto', () => {
+    const zoom = ev({ conferenceData: { entryPoints: [{ entryPointType: 'phone', uri: 'tel:+55' }, { entryPointType: 'video', uri: 'https://empresa.zoom.us/j/123' }] } });
+    const teams = ev({ id: 'e2', description: 'Entrar: https://teams.microsoft.com/l/meetup-join/19%3ameeting_x/0 ' });
+    expect(reunioesDoGoogle([zoom, teams], 'g1').map((r) => r.link)).toEqual(['https://empresa.zoom.us/j/123', 'https://teams.microsoft.com/l/meetup-join/19%3ameeting_x/0']);
+  });
+
+  it('dia inteiro: do começo do dia até o fim do último (data final do Google não entra)', () => {
+    const [r] = reunioesDoGoogle([ev({ start: { date: '2026-12-24' }, end: { date: '2026-12-26' } })], 'g1');
+    expect([r.inicio, r.fim, r.diaInteiro]).toEqual([new Date(2026, 11, 24).getTime(), new Date(2026, 11, 26).getTime(), true]);
+  });
+
+  it('fica de fora: cancelada, recusada por você e local de trabalho', () => {
+    const fora = [
+      ev({ id: 'c', status: 'cancelled' }),
+      ev({ id: 'r', attendees: [{ self: true, responseStatus: 'declined' }] }),
+      ev({ id: 'w', eventType: 'workingLocation' }),
+    ];
+    expect(reunioesDoGoogle([...fora, ev({ id: 'ok', attendees: [{ self: true, responseStatus: 'accepted' }] })], 'g1').map((r) => r.id)).toEqual(['g1:ok']);
+  });
+
+  it('sem título e sem horário', () => {
+    expect(reunioesDoGoogle([ev({ summary: undefined }), ev({ id: 'x', start: {}, end: {} })], 'g1').map((r) => r.titulo)).toEqual(['Sem título']);
   });
 });

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../app/contexto';
 import { Ico, TagProjeto, vars } from '../components/Icone';
-import { momento, porDia, projetoDaReuniao, type Reuniao } from '../domain/agenda';
+import { momento, porDia, projetoDaReuniao, reunioesDoGoogle, type Reuniao } from '../domain/agenda';
 import { proj } from '../domain/projetos';
 import type { Projeto } from '../domain/tipos';
 import { dur, H, p2 } from '../domain/tempo';
@@ -31,10 +31,11 @@ export function Agenda() {
     if (!integracoes) return;
     setLendo(true);
     try {
-      const [respostas, { reunioesDoIcs }] = await Promise.all([integracoes.agenda(), import('../domain/ics')]);
       const de = inicioDoDia(Date.now()) - 24 * 3600e3, ate = de + 16 * 24 * 3600e3;
+      const [respostas, { reunioesDoIcs }] = await Promise.all([integracoes.agenda({ de, ate }), import('../domain/ics')]);
       const erros: Record<string, string> = {};
       const reunioes = respostas.flatMap((r) => {
+        if (r.google && !r.erro) return reunioesDoGoogle(r.google, r.id);
         if (r.erro || !r.ics) { erros[r.id] = r.erro ?? 'Não consegui abrir a agenda.'; return []; }
         try { return reunioesDoIcs(r.ics, r.id, de, ate); } catch { erros[r.id] = 'O arquivo da agenda veio com defeito.'; return []; }
       });

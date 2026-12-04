@@ -1,4 +1,4 @@
-// Reuniões dos calendários (link iCal do Google Agenda ou do Outlook): o tipo e o que a tela usa.
+// Reuniões dos calendários (link iCal do Google Agenda ou do Outlook, ou o botão do Google): o tipo e o que a tela usa.
 // A leitura do arquivo .ics fica em ics.ts, que só é baixado quando a Agenda abre.
 import { fmtRot } from './tempo';
 import type { Item, Projeto } from './tipos';
@@ -16,6 +16,55 @@ export interface Reuniao {
   agenda: string;
   /** ausente nas reuniões lidas antes desse campo */
   descricao?: string;
+}
+
+/** link de chamada escrito no local ou na descrição */
+export const LINK = /https:\/\/(?:meet\.google\.com\/[a-z0-9-]+|[\w.-]*zoom\.us\/[^\s"<>\\]+|teams\.microsoft\.com\/l\/meetup-join\/[^\s"<>\\]+|teams\.live\.com\/meet\/[^\s"<>\\]+)/i;
+
+/** evento como a API do Google Agenda devolve (só os campos usados) */
+export interface EventoGoogle {
+  id: string;
+  status?: string;
+  eventType?: string;
+  summary?: string;
+  description?: string;
+  location?: string;
+  start: { date?: string; dateTime?: string };
+  end: { date?: string; dateTime?: string };
+  hangoutLink?: string;
+  conferenceData?: { entryPoints?: { entryPointType?: string; uri?: string }[] };
+  attendees?: { self?: boolean; responseStatus?: string }[];
+}
+
+/** "2026-12-24" (dia inteiro) é o começo do dia aqui, como no .ics */
+const quando = (q: EventoGoogle['start']) => {
+  if (q.dateTime) return Date.parse(q.dateTime);
+  const m = q.date?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : NaN;
+};
+
+/** Reuniões que vieram pelo botão do Google (os eventos já vêm com as repetições abertas). */
+export function reunioesDoGoogle(eventos: EventoGoogle[], agenda: string): Reuniao[] {
+  const saida: Reuniao[] = [];
+  for (const e of eventos) {
+    if (e.status === 'cancelled' || e.eventType === 'workingLocation') continue;
+    if (e.attendees?.some((a) => a.self && a.responseStatus === 'declined')) continue;
+    const inicio = quando(e.start);
+    let fim = quando(e.end);
+    if (Number.isNaN(inicio)) continue;
+    if (!(fim > inicio)) fim = inicio + (e.start.dateTime ? 0 : 24 * 3600e3);
+    const video = e.conferenceData?.entryPoints?.find((p) => p.entryPointType === 'video' && p.uri?.startsWith('https://'))?.uri;
+    saida.push({
+      id: `${agenda}:${e.id}`,
+      titulo: e.summary?.trim() || 'Sem título',
+      inicio, fim, diaInteiro: !e.start.dateTime,
+      local: e.location?.trim() ?? '',
+      link: e.hangoutLink ?? video ?? `${e.location ?? ''}\n${e.description ?? ''}`.match(LINK)?.[0] ?? null,
+      agenda,
+      descricao: (e.description ?? '').trim().slice(0, 1000),
+    });
+  }
+  return saida.sort((a, b) => a.inicio - b.inicio || a.titulo.localeCompare(b.titulo));
 }
 
 const semAcento = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { App, type Conta } from './App';
 import { repositorioLocal, type Carga, type Repositorio } from './data/armazenamento';
 import { imagensLocais, imagensSupabase, type ArmazemImagens } from './data/imagens';
+import { RETORNO_GOOGLE } from './app/integracoes';
 import type { Integracoes } from './data/integracoes';
 import './styles.css';
 
@@ -33,6 +34,12 @@ if (!url || !chave) {
   }
 } else {
   // a biblioteca só é baixada quando o Supabase está configurado
+  // volta do botão do Google (?code=&state=pbg.…): sai da URL antes do Supabase confundir com o link mágico
+  const volta = new URLSearchParams(location.search);
+  if (volta.get('state')?.startsWith('pbg.')) {
+    try { sessionStorage.setItem(RETORNO_GOOGLE, JSON.stringify({ code: volta.get('code') ?? undefined, state: volta.get('state'), erro: volta.get('error') ?? undefined })); } catch { /* sem como guardar: conecta de novo */ }
+    history.replaceState(null, '', `${location.pathname}#/agenda`);
+  }
   const [{ createClient }, { repositorioSupabase }, { Entrar }, { integracoesSupabase }] = await Promise.all([import('@supabase/supabase-js'), import('./data/supabase'), import('./components/Entrar'), import('./data/integracoes')]);
   const db = createClient(url, chave, { auth: { flowType: 'pkce' } });
   const { data } = await db.auth.getSession(); // troca o ?code= do link mágico pela sessão

@@ -1,11 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Integracao, Integracoes } from '../data/integracoes';
+import type { Integracao, Integracoes, RetornoGoogle } from '../data/integracoes';
+import { CORES } from '../domain/projetos';
 import { sincronizarJira, type LoteJira } from '../domain/jira';
 import type { Estado } from '../domain/tipos';
 import type { AcaoAviso } from './contexto';
 
 /** de quanto em quanto tempo o Jira é lido sozinho, com o app aberto */
 const INTERVALO_JIRA = 10 * 60e3;
+/** sessionStorage: o retorno do Google, guardado pelo main.tsx até a conta abrir */
+export const RETORNO_GOOGLE = 'panicboard.google';
+
+function tirarRetornoGoogle(): RetornoGoogle | null {
+  try {
+    const r = sessionStorage.getItem(RETORNO_GOOGLE);
+    sessionStorage.removeItem(RETORNO_GOOGLE);
+    return r ? JSON.parse(r) : null;
+  } catch { return null; }
+}
 
 export interface EstadoIntegracoes {
   /** null enquanto carrega (ou na demonstração, sem conta) */
@@ -71,6 +82,23 @@ export function useIntegracoes(
     servico.listar().then((l) => { if (vivo) setLista(l); }, () => { if (vivo) setLista((l) => l ?? []); });
     return () => { vivo = false; };
   }, [servico]);
+
+  // voltou do Google: conclui a conexão e mostra a agenda
+  useEffect(() => {
+    const retorno = servico && tirarRetornoGoogle();
+    if (!servico || !retorno) return;
+    void (async () => {
+      try {
+        const n = (await servico.listar()).filter((i) => i.tipo === 'agenda').length;
+        const [nova] = await servico.googleConcluir({ ...retorno, cor: CORES[(n + 1) % CORES.length].cor });
+        setLista(await servico.listar());
+        avisar(`Agenda ${nova.nome} conectada pelo Google.`);
+        window.dispatchEvent(new Event('panicboard:agenda'));
+      } catch (e) {
+        avisar(e instanceof Error ? e.message : 'Não consegui conectar o Google.');
+      }
+    })();
+  }, [servico, avisar]);
 
   // o Jira é lido logo depois de abrir, a cada 10 minutos e ao voltar para a aba depois disso
   useEffect(() => {

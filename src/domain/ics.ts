@@ -1,8 +1,6 @@
 // Lê o arquivo .ics de uma agenda: fusos do próprio arquivo, reuniões que se repetem e ocorrências remarcadas.
 import ICAL from 'ical.js';
-import type { Reuniao } from './agenda';
-
-const LINK = /https:\/\/(?:meet\.google\.com\/[a-z0-9-]+|[\w.-]*zoom\.us\/[^\s"<>\\]+|teams\.microsoft\.com\/l\/meetup-join\/[^\s"<>\\]+|teams\.live\.com\/meet\/[^\s"<>\\]+)/i;
+import { LINK, type Reuniao } from './agenda';
 /** reuniões que se repetem: até onde contar as ocorrências (uma diária de 10 anos cabe) */
 const MAX_OCORRENCIAS = 5000;
 

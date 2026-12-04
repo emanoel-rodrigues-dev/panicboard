@@ -47,15 +47,39 @@ export function Integracoes({ onFechar }: { onFechar: () => void }) {
           </section>
           <section className="campo integ" aria-labelledby="integ-agenda-h">
             <h3 id="integ-agenda-h" className="campo__rot">Agendas</h3>
-            <p className="ficha__salvo">Um link só basta: a sua agenda principal do Google já traz as reuniões de todos os projetos. Na tela Agenda, cada reunião ganha a cor do projeto que ela citar no título (nome, sigla ou código da demanda).</p>
+            <p className="ficha__salvo">Uma conexão só basta: a sua agenda principal do Google já traz as reuniões de todos os projetos. Na tela Agenda, cada reunião ganha a cor do projeto que ela citar no título (nome, sigla ou código da demanda).</p>
             {agendas.map((a) => <LinhaIntegracao key={a.id} i={a} />)}
             {abrindo === 'agenda'
               ? <FormAgenda n={agendas.length} onFim={() => setAbrindo(null)} />
-              : conexoes.lista !== null && <div className="ficha__acoes"><button className={`btn ${agendas.length ? 'btn--secondary' : 'btn--primary'}`} type="button" data-conectar-agenda="" onClick={() => setAbrindo('agenda')}>{agendas.length ? 'Adicionar outra agenda' : 'Conectar o Google Agenda'}</button></div>}
+              : conexoes.lista !== null && <BotoesAgenda temAgenda={agendas.length > 0} onLink={() => setAbrindo('agenda')} />}
           </section>
         </>
       )}
     </div>
+  );
+}
+
+function BotoesAgenda({ temAgenda, onLink }: { temAgenda: boolean; onLink: () => void }) {
+  const { integracoes } = useApp();
+  const [indo, setIndo] = useState(false);
+  const [erro, setErro] = useState('');
+  const google = async () => {
+    setIndo(true); setErro('');
+    try {
+      location.assign(await integracoes!.googleInicio(location.origin + location.pathname));
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Não consegui abrir o Google.');
+      setIndo(false);
+    }
+  };
+  return (
+    <>
+      {erro && <p className="field__error" role="alert">{erro}</p>}
+      <div className="ficha__acoes">
+        <button className={`btn ${temAgenda ? 'btn--secondary' : 'btn--primary'}`} type="button" data-conectar-google="" disabled={indo} onClick={() => void google()}>{indo ? 'Abrindo o Google…' : temAgenda ? 'Conectar outra conta do Google' : 'Conectar com o Google'}</button>
+        <button className="btn btn--secondary" type="button" data-conectar-agenda="" onClick={onLink}>Usar um link iCal</button>
+      </div>
+    </>
   );
 }
 
@@ -80,6 +104,7 @@ function LinhaIntegracao({ i, erro }: { i: Integracao; erro?: string }) {
       <div className="integ__txt">
         <p className="integ__nome">{i.tipo === 'agenda' && <span className="ptag__dot" />}{i.nome}</p>
         {i.tipo === 'jira' && <p className="ficha__salvo">{`Como ${i.config.quem ?? i.config.email}`}</p>}
+        {i.tipo === 'agenda' && <p className="ficha__salvo">{i.config.fonte === 'google' ? 'Pelo Google, só leitura' : 'Pelo link iCal'}</p>}
         {i.tipo === 'jira' && <p className="ficha__salvo integ__jql">{i.config.jql}</p>}
         {erro && <p className="field__error">{erro}</p>}
       </div>
