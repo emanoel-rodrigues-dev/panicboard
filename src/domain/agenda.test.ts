@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { momento, porDia, type Reuniao } from './agenda';
+import { momento, porDia, projetoDaReuniao, type Reuniao } from './agenda';
+import type { Projeto } from './tipos';
 import { reunioesDoIcs } from './ics';
 
 // no formato que o Google Agenda exporta (fuso descrito no próprio arquivo)
@@ -125,5 +126,41 @@ describe('agenda pelo link iCal', () => {
     const de = (agenda: string, h: number): Reuniao => ({ id: `${agenda}${h}`, titulo: `${agenda} ${h}h`, inicio: Date.parse(`2026-11-16T${h}:00:00Z`), fim: Date.parse(`2026-11-16T${h}:30:00Z`), diaInteiro: false, local: '', link: null, agenda });
     const t = Date.parse('2026-11-16T03:00:00Z');
     expect(porDia([de('trabalho', 15), de('trabalho', 18), de('pessoal', 12)], t)[0].reunioes.map((r) => r.titulo)).toEqual(['pessoal 12h', 'trabalho 15h', 'trabalho 18h']);
+  });
+});
+
+describe('projeto da reunião', () => {
+  const P = (id: string, nome: string, curto: string, sigla: string, arquivado = false): Projeto => ({ id, nome, curto, sigla, cor: '#000000', tinta: '#ffffff', ...(arquivado ? { arquivado } : {}) });
+  const projetos = [P('pay', 'Pagamentos', 'Pagamentos', 'PAY'), P('app', 'App Mobile', 'Mobile', 'APP'), P('folha', 'Portal da Folha', 'Folha', 'PF'), P('velho', 'Legado', 'Legado', 'LG', true)];
+  const itens = [{ id: 'PF-14', projeto: 'folha' }, { id: 'PAY-212', projeto: 'pay' }];
+  const de = (titulo: string, descricao = '') => projetoDaReuniao({ titulo, descricao }, projetos, itens);
+
+  it('pelo nome, sem ligar para acento e maiúscula', () => {
+    expect(de('Daily de pagamentos')).toBe('pay');
+    expect(de('Revisão do portal da folha')).toBe('folha');
+  });
+
+  it('o nome mais longo vence', () => {
+    expect(de('Demo do App Mobile')).toBe('app');
+  });
+
+  it('pelo código de uma demanda, no título ou na descrição', () => {
+    expect(de('Alinhamento', 'Pauta: PF-14 e cronograma')).toBe('folha');
+    expect(de('Bug PAY-212 em produção')).toBe('pay');
+  });
+
+  it('pela sigla só quando escrita em maiúsculas', () => {
+    expect(de('Refino APP')).toBe('app');
+    expect(de('Instalar o app no celular')).toBeNull();
+  });
+
+  it('palavra inteira: parte de outra palavra não conta', () => {
+    expect(de('Aplicativo novo')).toBeNull();
+    expect(de('Folhagem do jardim')).toBeNull();
+  });
+
+  it('sem citação ou só de projeto arquivado: null', () => {
+    expect(de('Planejamento da sprint')).toBeNull();
+    expect(de('Migração do Legado')).toBeNull();
   });
 });

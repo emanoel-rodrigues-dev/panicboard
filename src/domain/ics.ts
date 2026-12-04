@@ -34,6 +34,7 @@ function montar(c: ICAL.Component, inicio: ICAL.Time, fim: ICAL.Time, agenda: st
     local: texto(c, 'location'),
     link: linkDa(c),
     agenda,
+    descricao: texto(c, 'description').slice(0, 1000),
   };
 }
 

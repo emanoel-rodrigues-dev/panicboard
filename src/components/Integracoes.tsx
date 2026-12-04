@@ -47,11 +47,11 @@ export function Integracoes({ onFechar }: { onFechar: () => void }) {
           </section>
           <section className="campo integ" aria-labelledby="integ-agenda-h">
             <h3 id="integ-agenda-h" className="campo__rot">Agendas</h3>
-            <p className="ficha__salvo">As reuniões aparecem na tela Agenda. Uma agenda por e-mail, cada uma com a sua cor.</p>
+            <p className="ficha__salvo">Um link só basta: a sua agenda principal do Google já traz as reuniões de todos os projetos. Na tela Agenda, cada reunião ganha a cor do projeto que ela citar no título (nome, sigla ou código da demanda).</p>
             {agendas.map((a) => <LinhaIntegracao key={a.id} i={a} />)}
             {abrindo === 'agenda'
               ? <FormAgenda n={agendas.length} onFim={() => setAbrindo(null)} />
-              : conexoes.lista !== null && <div className="ficha__acoes"><button className={`btn ${agendas.length ? 'btn--secondary' : 'btn--primary'}`} type="button" data-conectar-agenda="" onClick={() => setAbrindo('agenda')}>{agendas.length ? 'Adicionar outra agenda' : 'Adicionar agenda'}</button></div>}
+              : conexoes.lista !== null && <div className="ficha__acoes"><button className={`btn ${agendas.length ? 'btn--secondary' : 'btn--primary'}`} type="button" data-conectar-agenda="" onClick={() => setAbrindo('agenda')}>{agendas.length ? 'Adicionar outra agenda' : 'Conectar o Google Agenda'}</button></div>}
           </section>
         </>
       )}
@@ -160,10 +160,10 @@ function FormJira({ onFim }: { onFim: () => void }) {
 
 function FormAgenda({ n, onFim }: { n: number; onFim: () => void }) {
   const { integracoes, conexoes, avisar, reduz } = useApp();
-  const [d, setD] = useState({ nome: '', segredo: '', cor: CORES[(n + 1) % CORES.length].cor });
+  const [d, setD] = useState({ nome: n ? '' : 'Google Agenda', segredo: '', cor: CORES[(n + 1) % CORES.length].cor });
   const [erro, setErro] = useState('');
   const [salvando, setSalvando] = useState(false);
-  useEffect(() => { mostrar('[data-form-agenda] .ficha__acoes', reduz); document.querySelector<HTMLElement>('#a-nome')?.focus({ preventScroll: true }); }, [reduz]);
+  useEffect(() => { mostrar('[data-form-agenda] .ficha__acoes', reduz); document.querySelector<HTMLElement>('#a-link')?.focus({ preventScroll: true }); }, [reduz]);
   const mudar = (k: keyof typeof d, v: string) => { setD((x) => ({ ...x, [k]: v })); setErro(''); };
   const salvar = async (e: FormEvent) => {
     e.preventDefault();
@@ -183,19 +183,21 @@ function FormAgenda({ n, onFim }: { n: number; onFim: () => void }) {
   return (
     <form className="integ__form" data-form-agenda="" noValidate onSubmit={(e) => void salvar(e)}>
       <div className="campo">
-        <label htmlFor="a-nome">Nome</label>
-        <input id="a-nome" value={d.nome} autoComplete="off" maxLength={80} placeholder="Trabalho" onChange={(e) => mudar('nome', e.target.value)} />
-      </div>
-      <div className="campo">
-        <label htmlFor="a-link">Link iCal secreto</label>
+        <label htmlFor="a-link">Link secreto da agenda (iCal)</label>
         <input id="a-link" type="password" value={d.segredo} autoComplete="off" spellCheck={false} aria-describedby="a-link-dica" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" onChange={(e) => mudar('segredo', e.target.value)} />
         <div className="ficha__salvo integ__passos" id="a-link-dica">
-          <p><b>Google Agenda:</b> Configurações › a agenda do e-mail › Integrar agenda › Endereço secreto no formato iCal.</p>
-          <p><b>Outlook:</b> Configurações › Calendário › Calendários compartilhados › Publicar um calendário › link ICS.</p>
+          <p><b>No Google Agenda:</b> abra as <a className="link" href="https://calendar.google.com/calendar/r/settings" target="_blank" rel="noopener noreferrer">Configurações</a>, clique na sua agenda (o seu nome, em Configurações das minhas agendas), desça até Integrar agenda e copie o <b>Endereço secreto no formato iCal</b>.</p>
+          <p>No Outlook: Configurações › Calendário › Calendários compartilhados › Publicar um calendário › link ICS.</p>
           <p>Quem tem o link vê as reuniões: ele fica guardado no seu Supabase, fora do navegador.</p>
         </div>
       </div>
-      <fieldset className="campo"><legend>Cor</legend><div className="opcoes">
+      <div className="campo">
+        <label htmlFor="a-nome">Nome (opcional)</label>
+        <input id="a-nome" value={d.nome} autoComplete="off" maxLength={80} placeholder="Agenda pessoal" onChange={(e) => mudar('nome', e.target.value)} />
+      </div>
+      <fieldset className="campo" aria-describedby="a-cor-dica"><legend>Cor</legend>
+        <p className="ficha__salvo" id="a-cor-dica">Para as reuniões que não citam nenhum projeto.</p>
+        <div className="opcoes">
         {CORES.map((c) => (
           <label key={c.cor} className="opc opc--proj" style={vars({ '--pc': c.cor, '--pt': c.tinta })}>
             <input type="radio" name="cor-agenda" value={c.cor} checked={d.cor === c.cor} onChange={() => mudar('cor', c.cor)} />

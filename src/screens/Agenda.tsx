@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../app/contexto';
-import { Ico, vars } from '../components/Icone';
-import { momento, porDia, type Reuniao } from '../domain/agenda';
+import { Ico, TagProjeto, vars } from '../components/Icone';
+import { momento, porDia, projetoDaReuniao, type Reuniao } from '../domain/agenda';
+import { proj } from '../domain/projetos';
+import type { Projeto } from '../domain/tipos';
 import { dur, H, p2 } from '../domain/tempo';
 
 /** a última leitura fica guardada neste aparelho: a agenda abre na hora e funciona sem rede */
@@ -19,7 +21,7 @@ const hora = (ms: number) => { const d = new Date(ms); return `${p2(d.getHours()
 const inicioDoDia = (t: number) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
 
 export function Agenda() {
-  const { integracoes, conexoes, abrirIntegracoes, t, deslocamentoH, avisar } = useApp();
+  const { S, integracoes, conexoes, abrirIntegracoes, t, deslocamentoH, avisar } = useApp();
   const [lida, setLida] = useState<Lida | null>(lerCache);
   const [lendo, setLendo] = useState(false);
   const agendas = (conexoes.lista ?? []).filter((i) => i.tipo === 'agenda');
@@ -82,8 +84,8 @@ export function Agenda() {
           <p className="ficha__salvo">Carregando…</p>
         ) : !temAgenda ? (
           <div className="ideias__vazio" data-agenda-vazia="">
-            <p>Nenhuma agenda conectada. Adicione a agenda de cada e-mail para ver as reuniões aqui.</p>
-            <div className="btn-row"><button className="btn btn--primary" type="button" data-abrir-integracoes="" onClick={abrirIntegracoes}>Adicionar agenda</button></div>
+            <p>Nenhuma agenda conectada. Conecte o seu Google Agenda para ver aqui as reuniões de todos os projetos.</p>
+            <div className="btn-row"><button className="btn btn--primary" type="button" data-abrir-integracoes="" onClick={abrirIntegracoes}>Conectar o Google Agenda</button></div>
           </div>
         ) : (
           <>
@@ -98,7 +100,12 @@ export function Agenda() {
                 <section key={d.dia} className="agenda__dia" aria-labelledby={`dia-${d.dia}`}>
                   <h2 className="raia__h" id={`dia-${d.dia}`}><span>{d.rotulo}</span><span className="raia__n">{d.reunioes.length}</span></h2>
                   <ol className="agenda__lista">
-                    {d.reunioes.map((r) => <LinhaReuniao key={r.id} r={r} cor={agendas.find((a) => a.id === r.agenda)?.config.cor} nomeAgenda={agendas.find((a) => a.id === r.agenda)?.nome ?? ''} t={t} />)}
+                    {d.reunioes.map((r) => {
+                      // a reunião que cita um projeto ganha a cor e a etiqueta dele; as outras ficam com a cor da agenda
+                      const pid = projetoDaReuniao(r, S.projetos, S.itens);
+                      const a = agendas.find((x) => x.id === r.agenda);
+                      return <LinhaReuniao key={r.id} r={r} projeto={pid ? proj(S.projetos, pid) : null} cor={a?.config.cor} nomeAgenda={a?.nome ?? ''} t={t} />;
+                    })}
                   </ol>
                 </section>
               ))}
@@ -110,15 +117,15 @@ export function Agenda() {
   );
 }
 
-function LinhaReuniao({ r, cor, nomeAgenda, t }: { r: Reuniao; cor?: string; nomeAgenda: string; t: number }) {
+function LinhaReuniao({ r, projeto, cor, nomeAgenda, t }: { r: Reuniao; projeto: Projeto | null; cor?: string; nomeAgenda: string; t: number }) {
   const m = r.diaInteiro ? (r.fim <= t ? 'passou' : 'depois') : momento(r, t);
   const quando = r.diaInteiro ? 'Dia todo' : `${hora(r.inicio)}–${hora(r.fim)}`;
   return (
-    <li className={`reuniao reuniao--${m}`} data-reuniao={r.id} style={vars({ '--pc': cor ?? 'var(--ink)' })}>
+    <li className={`reuniao reuniao--${m}`} data-reuniao={r.id} data-projeto={projeto?.id} style={vars({ '--pc': projeto?.cor ?? cor ?? 'var(--ink)' })}>
       <span className="reuniao__hora">{quando}</span>
       <span className="reuniao__txt">
         <span className="reuniao__tit">{r.titulo}</span>
-        <span className="reuniao__sub"><span className="ptag__dot" />{nomeAgenda}{r.local && !r.local.startsWith('http') ? ` · ${r.local}` : ''}</span>
+        <span className="reuniao__sub">{projeto ? <TagProjeto p={projeto} /> : <><span className="ptag__dot" />{nomeAgenda}</>}{r.local && !r.local.startsWith('http') ? ` · ${r.local}` : ''}</span>
       </span>
       {m === 'agora' && <span className="reuniao__agora">Agora</span>}
       {m === 'logo' && <span className="reuniao__agora">{`Em ${dur(r.inicio - t)}`}</span>}
