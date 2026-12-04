@@ -3,15 +3,16 @@ import { createRoot } from 'react-dom/client';
 import { App, type Conta } from './App';
 import { repositorioLocal, type Carga, type Repositorio } from './data/armazenamento';
 import { imagensLocais, imagensSupabase, type ArmazemImagens } from './data/imagens';
+import type { Integracoes } from './data/integracoes';
 import './styles.css';
 
 // PWA: só no build (no dev o cache atrapalharia o recarregar)
 if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => { /* sem PWA, o app funciona igual */ });
 
 const raiz = createRoot(document.getElementById('root')!);
-const abrir = (repo: Repositorio, carga: Carga, conta?: Conta, imagens: ArmazemImagens = imagensLocais()) => raiz.render(
+const abrir = (repo: Repositorio, carga: Carga, conta?: Conta, imagens: ArmazemImagens = imagensLocais(), integracoes?: Integracoes) => raiz.render(
   <StrictMode>
-    <App repo={repo} imagens={imagens} inicial={carga.estado} avisoInicial={carga.aviso} conta={conta} />
+    <App repo={repo} imagens={imagens} inicial={carga.estado} avisoInicial={carga.aviso} conta={conta} integracoes={integracoes} />
   </StrictMode>,
 );
 
@@ -32,7 +33,7 @@ if (!url || !chave) {
   }
 } else {
   // a biblioteca só é baixada quando o Supabase está configurado
-  const [{ createClient }, { repositorioSupabase }, { Entrar }] = await Promise.all([import('@supabase/supabase-js'), import('./data/supabase'), import('./components/Entrar')]);
+  const [{ createClient }, { repositorioSupabase }, { Entrar }, { integracoesSupabase }] = await Promise.all([import('@supabase/supabase-js'), import('./data/supabase'), import('./components/Entrar'), import('./data/integracoes')]);
   const db = createClient(url, chave, { auth: { flowType: 'pkce' } });
   const { data } = await db.auth.getSession(); // troca o ?code= do link mágico pela sessão
   if (location.search.includes('code=')) history.replaceState(null, '', location.pathname + location.hash);
@@ -44,8 +45,9 @@ if (!url || !chave) {
     const avisar = (msg: string) => window.dispatchEvent(new CustomEvent('panicboard:aviso', { detail: msg }));
     const conta: Conta = { email: sessao.user.email ?? '', sair: async () => { await db.auth.signOut(); location.reload(); } };
     const repo = repositorioSupabase(db, { onErro: avisar });
+    const integracoes = integracoesSupabase(db);
     try {
-      abrir(repo, await repo.carregar(), conta, imagensSupabase(db, sessao.user.id));
+      abrir(repo, await repo.carregar(), conta, imagensSupabase(db, sessao.user.id), integracoes);
     } catch (e) {
       console.error(e);
       const local = repositorioLocal();

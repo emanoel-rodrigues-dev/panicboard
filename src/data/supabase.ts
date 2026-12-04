@@ -18,7 +18,7 @@ async function lerLinhas(db: SupabaseClient): Promise<Linhas> {
     db.from('projetos').select('id, sigla, nome, curto, cor, tinta, arquivado, ordem'),
     db.from('demandas').select(COLUNAS_DEMANDA),
     db.from('ideias').select('id, texto, criado, promovida, ordem'),
-    db.from('contadores').select('seq, seq_ideia, girar').maybeSingle(),
+    db.from('contadores').select('seq, seq_ideia, girar, jira_fora').maybeSingle(),
   ]);
   const erro = p.error ?? d.error ?? i.error ?? c.error;
   if (erro) throw erro;

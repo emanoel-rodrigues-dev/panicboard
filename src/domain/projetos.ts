@@ -60,7 +60,7 @@ export function sugerirSigla(nome: string): string {
 }
 
 /** nome curto: o nome inteiro se couber, senão a primeira palavra */
-const curtoDe = (nome: string) => (nome.length <= 16 ? nome : nome.split(/[\s/&]+/)[0]);
+export const curtoDe = (nome: string) => (nome.length <= 16 ? nome : nome.split(/[\s/&]+/)[0]);
 
 export function validarProjeto(lista: Projeto[], d: DadosProjeto, id?: string): ErrosProjeto {
   const e: ErrosProjeto = {};

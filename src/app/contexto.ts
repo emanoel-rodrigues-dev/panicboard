@@ -1,9 +1,11 @@
 import { createContext, useContext } from 'react';
 import type { ArmazemImagens } from '../data/imagens';
+import type { Integracoes } from '../data/integracoes';
 import type { Modo } from '../domain/raias';
 import type { Estado } from '../domain/tipos';
+import type { EstadoIntegracoes } from './integracoes';
 
-export interface Rota { nome: 'radar' | 'quadro' | 'ideias'; sub: string }
+export interface Rota { nome: 'radar' | 'quadro' | 'ideias' | 'agenda'; sub: string }
 export interface AcaoAviso { rotulo: string; fn: () => void }
 
 export interface App {
@@ -44,6 +46,10 @@ export interface App {
   restaurarExemplo: () => void;
   /** sem conta: os dados ficam só neste navegador (a demonstração pública) */
   demonstracao: boolean;
+  /** Jira e agendas; null na demonstração (precisa da função do Supabase) */
+  integracoes: Integracoes | null;
+  conexoes: EstadoIntegracoes;
+  abrirIntegracoes: () => void;
 }
 
 export const Contexto = createContext<App | null>(null);

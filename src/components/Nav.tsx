@@ -15,7 +15,7 @@ export function rotuloRelogio(h: number) {
 }
 
 export function Nav({ tema, onTema }: { tema: Tema; onTema: () => void }) {
-  const { rota, t, deslocamentoH, avancarRelogio, restaurarExemplo, novaDemanda, demonstracao } = useApp();
+  const { rota, t, deslocamentoH, avancarRelogio, restaurarExemplo, novaDemanda, demonstracao, integracoes } = useApp();
   const [relogio, setRelogio] = useState(false);
   const [nome, , proxNome] = NOMES[tema];
 
@@ -30,7 +30,7 @@ export function Nav({ tema, onTema }: { tema: Tema; onTema: () => void }) {
         <a className="skip-link" href="#top">Pular para o conteúdo</a>
         <a className="logo" href="#/" aria-label="PanicBoard, ir para o radar">{MARCA}<span>PanicBoard</span></a>
         <nav className="nav__links" aria-label="Telas">
-          {link('radar', '#/', 'Radar')}{link('quadro', '#/quadro', 'Quadro')}{link('ideias', '#/ideias', 'Ideias')}
+          {link('radar', '#/', 'Radar')}{link('quadro', '#/quadro', 'Quadro')}{link('ideias', '#/ideias', 'Ideias')}{integracoes && link('agenda', '#/agenda', 'Agenda')}
         </nav>
         <div className="nav__right">
           <button className="tema" type="button" data-tema="" aria-label={`Tema: ${nome}. Trocar para ${proxNome}`} data-tip={`Tema ${nome}`} onClick={onTema}>

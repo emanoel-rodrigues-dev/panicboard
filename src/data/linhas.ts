@@ -1,13 +1,13 @@
 // Estado do app <-> linhas das tabelas do Supabase. Funções puras.
-import type { Estado, Ideia, Item, Projeto } from '../domain/tipos';
+import type { Estado, Ideia, Item, OrigemJira, Projeto } from '../domain/tipos';
 
 export interface LinhaProjeto extends Omit<Projeto, 'arquivado'> { arquivado: boolean; ordem: number }
-export type LinhaDemanda = Item;
+export interface LinhaDemanda extends Omit<Item, 'origem'> { origem: OrigemJira | null }
 export interface LinhaIdeia extends Ideia { ordem: number }
-export interface LinhaContadores { seq: Record<string, number>; seq_ideia: number; girar: Estado['girar'] }
+export interface LinhaContadores { seq: Record<string, number>; seq_ideia: number; girar: Estado['girar']; jira_fora: string[] }
 
 /** colunas que a leitura da demanda pede ao banco: tem que cobrir tudo que o app grava (o teste confere) */
-export const COLUNAS_DEMANDA = 'id, projeto, titulo, status, prioridade, prazo, descricao, checklist, imagens, historico, criado, atualizado';
+export const COLUNAS_DEMANDA = 'id, projeto, titulo, status, prioridade, prazo, descricao, checklist, imagens, historico, criado, atualizado, origem';
 
 export interface Linhas {
   projetos: LinhaProjeto[];
@@ -23,9 +23,9 @@ const isoOuNulo = (d: string | null) => (d ? iso(d) : null);
 export function estadoParaLinhas(S: Estado): Linhas {
   return {
     projetos: S.projetos.map((p, ordem) => ({ id: p.id, sigla: p.sigla, nome: p.nome, curto: p.curto, cor: p.cor, tinta: p.tinta, arquivado: !!p.arquivado, ordem })),
-    demandas: S.itens.map((i) => ({ id: i.id, projeto: i.projeto, titulo: i.titulo, status: i.status, prioridade: i.prioridade, prazo: i.prazo, descricao: i.descricao, checklist: i.checklist, imagens: i.imagens ?? [], historico: i.historico, criado: i.criado, atualizado: i.atualizado })),
+    demandas: S.itens.map((i) => ({ id: i.id, projeto: i.projeto, titulo: i.titulo, status: i.status, prioridade: i.prioridade, prazo: i.prazo, descricao: i.descricao, checklist: i.checklist, imagens: i.imagens ?? [], historico: i.historico, criado: i.criado, atualizado: i.atualizado, origem: i.origem ?? null })),
     ideias: S.ideias.map((d, ordem) => ({ id: d.id, texto: d.texto, criado: d.criado, promovida: d.promovida, ordem })),
-    contadores: { seq: S.seq, seq_ideia: S.seqIdeia, girar: S.girar },
+    contadores: { seq: S.seq, seq_ideia: S.seqIdeia, girar: S.girar, jira_fora: S.jiraFora ?? [] },
   };
 }
 
@@ -36,12 +36,13 @@ export function linhasParaEstado(l: Linhas): Estado {
   return {
     versao: 2,
     projetos: porOrdem(l.projetos).map(({ ordem: _o, arquivado, ...p }) => (arquivado ? { ...p, arquivado } : p)),
-    // sem imagens, o campo fica de fora (como nas demandas criadas antes delas)
-    itens: l.demandas.map(({ imagens, ...i }) => ({ ...i, ...(imagens?.length ? { imagens } : {}), prazo: isoOuNulo(i.prazo), criado: iso(i.criado), atualizado: iso(i.atualizado) })),
+    // sem imagens ou sem origem, o campo fica de fora (como nas demandas criadas antes deles)
+    itens: l.demandas.map(({ imagens, origem, ...i }) => ({ ...i, ...(imagens?.length ? { imagens } : {}), ...(origem ? { origem } : {}), prazo: isoOuNulo(i.prazo), criado: iso(i.criado), atualizado: iso(i.atualizado) })),
     ideias: porOrdem(l.ideias).map(({ ordem: _o, ...d }) => ({ ...d, criado: iso(d.criado) })),
     seq: l.contadores?.seq ?? {},
     seqIdeia: l.contadores?.seq_ideia ?? 0,
     girar: l.contadores?.girar ?? {},
+    ...(l.contadores?.jira_fora?.length ? { jiraFora: l.contadores.jira_fora } : {}),
   };
 }
 

@@ -2,15 +2,18 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { flushSync } from 'react-dom';
 import { Contexto, type AcaoAviso, type App as AppCtx, type Rota } from './app/contexto';
 import { lerRota, projetoDaNovaDemanda, useHoraReal, useMedia } from './app/hooks';
+import { useIntegracoes } from './app/integracoes';
 import { useNotificacoes } from './app/notificacoes';
 import { Aviso } from './components/Aviso';
 import { Dica } from './components/Dica';
 import { Ficha, type AlvoFicha } from './components/Ficha';
+import { Integracoes as GavetaIntegracoes } from './components/Integracoes';
 import { Nav, nomeTema, proximoTema, rotuloRelogio, type Tema } from './components/Nav';
 import { Projetos, type Editando } from './components/Projetos';
 import { Rodape, Tabbar } from './components/Rodape';
 import { preferencia, type Repositorio } from './data/armazenamento';
 import { limpezaDeImagens, type ArmazemImagens } from './data/imagens';
+import type { Integracoes } from './data/integracoes';
 import { avancarStatus } from './domain/acoes';
 import { avaliar, REGRAS, STATUS } from './domain/motor';
 import { ativos, proj } from './domain/projetos';
@@ -18,17 +21,18 @@ import type { Modo } from './domain/raias';
 import { montarExemplo } from './domain/seed';
 import { H } from './domain/tempo';
 import type { Estado } from './domain/tipos';
+import { Agenda } from './screens/Agenda';
 import { Ideias } from './screens/Ideias';
 import { Quadro } from './screens/Quadro';
 import { Radar } from './screens/Radar';
 
 export interface Conta { email: string; sair: () => void }
-interface Props { repo: Repositorio; imagens: ArmazemImagens; inicial: Estado; avisoInicial?: string; conta?: Conta }
+interface Props { repo: Repositorio; imagens: ArmazemImagens; inicial: Estado; avisoInicial?: string; conta?: Conta; integracoes?: Integracoes }
 
 /** depois: 'demanda' quando o cadastro veio do Nova demanda sem nenhum projeto (ao criar, segue para a demanda) */
-type Gaveta = AlvoFicha | { tipo: 'projetos'; editando: Editando; depois?: 'demanda' };
+type Gaveta = AlvoFicha | { tipo: 'projetos'; editando: Editando; depois?: 'demanda' } | { tipo: 'integracoes' };
 
-export function App({ repo, imagens, inicial, avisoInicial, conta }: Props) {
+export function App({ repo, imagens, inicial, avisoInicial, conta, integracoes }: Props) {
   const [S, setS] = useState(inicial);
   // relógio simulado: só na memória da sessão, nunca salvo junto com os dados (senão o app abriria no futuro)
   const [deslocamentoH, setDeslocamentoH] = useState(0);
@@ -70,6 +74,7 @@ export function App({ repo, imagens, inicial, avisoInicial, conta }: Props) {
     timerAviso.current = setTimeout(() => setAviso((a) => ({ ...a, on: false })), acao ? 10000 : 6000);
   }, []);
   const focarDepois = useCallback((s: string | string[]) => { foco.current = Array.isArray(s) ? s : [s]; }, []);
+  const conexoes = useIntegracoes(integracoes ?? null, S, atualizar, avisar);
   useEffect(() => {
     if (!foco.current) return;
     for (const s of foco.current) { const el = document.querySelector<HTMLElement>(s); if (el) { el.focus(); break; } }
@@ -110,6 +115,7 @@ export function App({ repo, imagens, inicial, avisoInicial, conta }: Props) {
   const abrirFicha = useCallback((id: string) => abrir({ tipo: 'item', id }), [abrir]);
   const renomearFicha = useCallback((de: string, para: string) => setFicha((f) => (f?.tipo === 'item' && f.id === de ? { tipo: 'item', id: para } : f)), []);
   const abrirProjetos = useCallback((editando: Editando = null) => abrir({ tipo: 'projetos', editando }), [abrir]);
+  const abrirIntegracoes = useCallback(() => abrir({ tipo: 'integracoes' }), [abrir]);
   /** projetoNovo: o projeto acabou de ser criado e ainda não está no S desta closure */
   const novaDemanda = useCallback((projetoNovo?: string) => {
     const projeto = projetoNovo ?? projetoDaNovaDemanda(S.projetos, rota);
@@ -121,7 +127,7 @@ export function App({ repo, imagens, inicial, avisoInicial, conta }: Props) {
   // clique fora fecha a gaveta; o que abre outra gaveta (cartão, Nova demanda, Projetos) e o aviso não contam
   useEffect(() => {
     if (!fichaAberta) return;
-    const ABRE = '[data-gaveta], [data-abrir], [data-nova], [data-abrir-projetos], [data-projeto-novo], .aviso, .dica';
+    const ABRE = '[data-gaveta], [data-abrir], [data-nova], [data-abrir-projetos], [data-abrir-integracoes], [data-projeto-novo], .aviso, .dica';
     const clique = (e: MouseEvent) => { const el = e.target as Element; if (el.isConnected && !el.closest(ABRE)) fecharFicha(); };
     document.addEventListener('click', clique);
     return () => document.removeEventListener('click', clique);
@@ -207,11 +213,12 @@ export function App({ repo, imagens, inicial, avisoInicial, conta }: Props) {
     S, t, deslocamentoH, rota, parado, reduz, pausado, tocando, modo, frente, ideiasFiltro, imagens,
     atualizar, avisar, focarDepois, avancarItem, abrirFicha, renomearFicha, novaDemanda, abrirProjetos, avancarRelogio, restaurarExemplo,
     demonstracao: !conta,
+    integracoes: integracoes ?? null, conexoes, abrirIntegracoes,
     alternarGif: (k) => setTocando((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; }),
     alternarPausa: () => { setPausado((p) => { preferencia.gravar('pausado', p ? '0' : '1'); return !p; }); setTocando(new Set()); },
     setModo: (m) => { setModoEstado(m); preferencia.gravar('modo', m); },
     setFrente, setIdeiasFiltro,
-  }), [S, t, deslocamentoH, rota, parado, reduz, pausado, tocando, modo, frente, ideiasFiltro, imagens, atualizar, avisar, focarDepois, avancarItem, abrirFicha, renomearFicha, novaDemanda, abrirProjetos, avancarRelogio, restaurarExemplo, conta]);
+  }), [S, t, deslocamentoH, rota, parado, reduz, pausado, tocando, modo, frente, ideiasFiltro, imagens, atualizar, avisar, focarDepois, avancarItem, abrirFicha, renomearFicha, novaDemanda, abrirProjetos, avancarRelogio, restaurarExemplo, conta, integracoes, conexoes, abrirIntegracoes]);
 
   return (
     <Contexto.Provider value={ctx}>
@@ -220,6 +227,7 @@ export function App({ repo, imagens, inicial, avisoInicial, conta }: Props) {
         <div className="view" data-view="radar" hidden={rota.nome !== 'radar'}>{rota.nome === 'radar' && <Radar />}</div>
         <div className="view" data-view="quadro" hidden={rota.nome !== 'quadro'}>{rota.nome === 'quadro' && <Quadro />}</div>
         <div className="view view--ideias" data-view="ideias" hidden={rota.nome !== 'ideias'}>{rota.nome === 'ideias' && <Ideias />}</div>
+        <div className="view" data-view="agenda" hidden={rota.nome !== 'agenda'}>{rota.nome === 'agenda' && <Agenda />}</div>
       </main>
       <Rodape conta={conta} avisos={avisos} onAvisos={async () => {
         if (avisos.ligado) { avisos.desligar(); avisar('Avisos de prazo desligados.'); return; }
@@ -228,6 +236,8 @@ export function App({ repo, imagens, inicial, avisoInicial, conta }: Props) {
       <aside className={fichaAberta ? 'gaveta is-aberta' : 'gaveta'} data-gaveta="" role="dialog" aria-modal="false" aria-labelledby="gaveta-h" hidden={!ficha}>
         {ficha && (ficha.tipo === 'projetos'
           ? <Projetos key={`projetos-${abertura}`} inicial={ficha.editando} depois={ficha.depois} onFechar={fecharFicha} />
+          : ficha.tipo === 'integracoes'
+          ? <GavetaIntegracoes key={`integracoes-${abertura}`} onFechar={fecharFicha} />
           : <Ficha key={ficha.tipo === 'item' ? ficha.id : 'novo'} alvo={ficha} onFechar={fecharFicha} registrarPendente={(fn) => { pendente.current = fn; }} />)}
       </aside>
       <Tabbar />

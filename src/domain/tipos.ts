@@ -20,6 +20,20 @@ export interface Passo { t: string; feito: boolean }
 export interface Imagem { id: string; nome: string; largura: number; altura: number; em: string }
 export interface Evento { em: string; texto: string }
 
+/** campos que vêm do Jira e podem ser atualizados por ele */
+export type CamposJira = Pick<Item, 'titulo' | 'status' | 'prioridade' | 'prazo' | 'descricao'>;
+
+/** demanda trazida do Jira: o que muda no PanicBoard nunca volta para lá */
+export interface OrigemJira {
+  tipo: 'jira';
+  /** endereço do Jira, como empresa.atlassian.net */
+  site: string;
+  /** chave da tarefa no Jira (PROJ-123) */
+  chave: string;
+  /** como os campos estavam no Jira na última sincronização: só o que mudou lá desde então sobrescreve o daqui */
+  base: CamposJira;
+}
+
 export interface Item {
   id: string;
   projeto: string;
@@ -35,6 +49,8 @@ export interface Item {
   historico: Evento[];
   criado: string;
   atualizado: string;
+  /** ausente nas demandas criadas no PanicBoard */
+  origem?: OrigemJira;
 }
 
 export interface Ideia {
@@ -54,6 +70,8 @@ export interface Estado {
   seqIdeia: number;
   /** quantas vezes o GIF de cada regra foi trocado */
   girar: Partial<Record<Regra, number>>;
+  /** tarefas do Jira excluídas aqui ("site/CHAVE"): a sincronização não traz de volta */
+  jiraFora?: string[];
 }
 
 export interface Reacao {

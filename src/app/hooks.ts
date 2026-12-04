@@ -30,7 +30,7 @@ export function useMedia(q: string): boolean {
 export function lerRota(): Rota {
   const [, nome = '', sub = ''] = location.hash.split('/');
   return {
-    nome: nome === 'quadro' || nome === 'ideias' ? nome : 'radar',
+    nome: nome === 'quadro' || nome === 'ideias' || nome === 'agenda' ? nome : 'radar',
     // o projeto é conferido na tela, contra os projetos cadastrados
     sub: sub || 'todos',
   };

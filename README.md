@@ -25,6 +25,8 @@ https://github.com/user-attachments/assets/0b4f6a2d-b3df-4aaf-94ac-ebb51b80c549
 - **Ideias:** um lugar para anotar o que aparece no meio do dia. Uma ideia vira demanda com um clique.
 - **Motor de reações:** 4 regras de tempo (atrasado, vence em 24 h, parado há 48 h, ciclo entregue), cada uma com o seu GIF. Um relógio simulado deixa ver as regras mudando sem esperar.
 - **Avisos:** notificação quando uma demanda atrasa, vence em 24 h ou fica parada há 48 h em Fazendo ou Em revisão (o cartão também mostra "Parado há…"), com o app aberto ou instalado.
+- **Jira:** as tarefas do seu Jira Cloud entram no quadro sozinhas, com a marca `Jira` no cartão e o link para abrir lá. É só leitura: o que você muda no PanicBoard nunca volta para o Jira. Se um campo mudar no Jira depois, ele é atualizado aqui; o que você mudou aqui e o Jira não mexeu continua como você deixou.
+- **Agenda:** as reuniões das agendas dos seus e-mails (Google Agenda ou Outlook, pelo link iCal), com a reunião de agora em destaque e o botão para entrar na chamada.
 - **Instala no celular (PWA)** e abre sem rede. Tem tema claro e escuro, e funciona com teclado e leitor de tela.
 
 | Quadro | Ficha |
@@ -80,6 +82,16 @@ npm run preview    # serve o dist/ para conferir o build
 
 **Deixar só você entrar:** depois do seu primeiro login, desligue o cadastro de novos usuários em **Authentication → Providers → Email** ("Allow new users to sign up"). A chave pública vai junto no código do site, e isso é normal no Supabase: quem protege os dados é o RLS. Ainda assim, desligar o cadastro impede que outras pessoas criem contas no seu banco.
 
+### Jira e agenda
+
+As integrações precisam do Supabase: o Jira e o Google não deixam o navegador chamá-los direto, e o token não deve ficar no navegador. Uma Edge Function (`supabase/functions/integracoes`) guarda o token e o link da agenda, testa a conexão ao salvar e só devolve os dados.
+
+1. Rode a migração [`supabase/migrations/20261202000000_integracoes.sql`](supabase/migrations/20261202000000_integracoes.sql) (no SQL Editor ou com `supabase db push`). Sem ela, a conta não abre e o app mostra a cópia do navegador.
+2. Publique a função: `supabase functions deploy integracoes`.
+3. No app, abra **Quadro → Integrações**:
+   - **Jira:** os endereços (`empresa.atlassian.net`, um por linha: se o seu e-mail participa de vários Jiras, coloque todos), o e-mail da conta e um [token de API](https://id.atlassian.com/manage-profile/security/api-tokens) comum, **sem escopos** (o token com escopos usa outro endereço da API e não funciona aqui). Cada endereço é testado antes de salvar. Para conectar mais Jiras com o mesmo e-mail depois, o token pode ficar em branco: vale o já salvo. A busca (JQL) é opcional; em branco, vêm as tarefas atribuídas a você que não estão concluídas e as concluídas nas últimas 2 semanas. O Jira é lido ao abrir o app, a cada 10 minutos e no botão "Sincronizar agora".
+   - **Agenda:** uma por e-mail. No Google Agenda, o link fica em Configurações › a agenda › Integrar agenda › **Endereço secreto no formato iCal**. No Outlook, em Configurações › Calendário › Calendários compartilhados › Publicar um calendário (link ICS). Em conta de empresa, o administrador pode ter desligado esse link.
+
 ### Supabase local, no Docker
 
 Com o Docker Desktop aberto, um comando sobe o banco, o login e o tempo real em contêineres e já preenche o `.env.local`. Não precisa instalar o CLI do Supabase.
@@ -89,7 +101,7 @@ npm run banco          # na primeira vez baixa as imagens (alguns minutos)
 npm run dev
 ```
 
-Entre com qualquer e-mail: o link de login cai no Mailpit local, em http://127.0.0.1:55324. O painel do banco fica em http://127.0.0.1:55323. Para desligar, rode `npm run banco:parar` (os dados ficam guardados para a próxima vez).
+A função das integrações também roda ali, sem publicar nada. Entre com qualquer e-mail: o link de login cai no Mailpit local, em http://127.0.0.1:55324. O painel do banco fica em http://127.0.0.1:55323. Para desligar, rode `npm run banco:parar` (os dados ficam guardados para a próxima vez).
 
 ## Publicar
 

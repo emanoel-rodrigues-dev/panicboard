@@ -184,18 +184,23 @@ export function removerPasso(S: Estado, id: string, n: number, t: number): [Esta
  * Exclui a demanda e devolve também a função que a recoloca (mesma posição e mesmo código).
  * O contador do projeto não volta: o código excluído nunca é reaproveitado por outra demanda.
  * Ideias promovidas para ela voltam a ficar soltas, e o desfazer liga de novo.
+ * Demanda do Jira excluída aqui fica marcada para a sincronização não trazer de volta.
  */
 export function excluirItem(S: Estado, id: string): [Estado, (s: Estado) => Estado] | null {
   const n = S.itens.findIndex((x) => x.id === id);
   if (n < 0) return null;
   const fora = S.itens[n];
   const ideias = S.ideias.filter((d) => d.promovida === id).map((d) => d.id);
+  const marca = fora.origem ? `${fora.origem.site}/${fora.origem.chave}` : null;
   const desfazer = (s: Estado): Estado => {
     const itens = [...s.itens];
     itens.splice(Math.min(n, itens.length), 0, fora);
-    return { ...s, itens, ideias: s.ideias.map((d) => (ideias.includes(d.id) && !d.promovida ? { ...d, promovida: id } : d)) };
+    const jiraFora = s.jiraFora?.filter((m) => m !== marca);
+    return { ...s, itens, ideias: s.ideias.map((d) => (ideias.includes(d.id) && !d.promovida ? { ...d, promovida: id } : d)), ...(marca ? { jiraFora } : {}) };
   };
-  return [{ ...S, itens: S.itens.filter((x) => x.id !== id), ideias: S.ideias.map((d) => (d.promovida === id ? { ...d, promovida: null } : d)) }, desfazer];
+  const S2: Estado = { ...S, itens: S.itens.filter((x) => x.id !== id), ideias: S.ideias.map((d) => (d.promovida === id ? { ...d, promovida: null } : d)) };
+  if (marca) S2.jiraFora = [...(S.jiraFora ?? []).filter((m) => m !== marca), marca];
+  return [S2, desfazer];
 }
 
 export function anexarImagens(S: Estado, id: string, novas: Imagem[], t: number): Estado {

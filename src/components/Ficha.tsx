@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type
 import { $, useApp } from '../app/contexto';
 import { useFecharAoSair } from '../app/hooks';
 import { MAX_ORIGINAL, prepararImagem, soImagens } from '../app/imagem';
+import { urlDoJira } from '../domain/jira';
 import { adicionarPasso, anexarImagens, criarItem, editarPasso, excluirItem, marcarPasso, moverItem, mudarCampo, removerImagem, removerPasso, type Campo, type NovosDados } from '../domain/acoes';
 import { estadoItem, pedeAtencao, prazoTexto, PRIO, reacao, REGRAS, STATUS, TODOS_STATUS } from '../domain/motor';
 import { ativos, proj } from '../domain/projetos';
@@ -199,6 +200,13 @@ export function Ficha({ alvo, onFechar, registrarPendente }: Props) {
       </div>
       {/* o nome da gaveta para leitores de tela; na tela, o título é o próprio campo grande logo abaixo */}
       <h2 id="gaveta-h" className="sr">{existente ? existente.titulo : 'Nova demanda'}</h2>
+      {existente?.origem && (
+        <p className="ficha__origem" data-origem="">
+          <span className="origem">Jira</span>
+          <span>{`Veio do Jira como ${existente.origem.chave}. O que você muda aqui fica só no PanicBoard.`}</span>
+          <a className="link" href={urlDoJira(existente.origem.site, existente.origem.chave)} target="_blank" rel="noopener noreferrer">Abrir no Jira<Ico nome="externo" /></a>
+        </p>
+      )}
       {r && existente && pedeAtencao(est) && (
         <div className={`ficha__reacao est--${est}`}><Gif key={r.id} r={r} chave={`ficha-${existente.id}`} classe="gif--mini" /><p><strong>{`${prazoTexto(existente, t)}.`}</strong>{` ${REGRAS[est].regra}`}</p></div>
       )}
@@ -274,6 +282,7 @@ export function Ficha({ alvo, onFechar, registrarPendente }: Props) {
             </ol></section>
             <p className="ficha__salvo">Cada mudança é salva na hora e entra no histórico.</p>
             <div className="ficha__acoes"><button className="btn btn--secondary" type="button" data-excluir={existente.id} onClick={excluir}>Excluir demanda</button></div>
+            {existente.origem && <p className="ficha__salvo">Excluir tira só daqui: no Jira a tarefa continua, e a sincronização não traz de volta.</p>}
           </>
         : <div className="ficha__acoes"><button className="btn btn--primary" type="submit">Criar demanda</button><button className="btn btn--secondary" type="button" data-fechar="" onClick={onFechar}>Cancelar</button></div>}
     </form>

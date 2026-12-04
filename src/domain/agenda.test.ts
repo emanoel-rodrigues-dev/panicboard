@@ -1,0 +1,129 @@
+import { describe, expect, it } from 'vitest';
+import { momento, porDia, type Reuniao } from './agenda';
+import { reunioesDoIcs } from './ics';
+
+// no formato que o Google Agenda exporta (fuso descrito no próprio arquivo)
+const ICS = `BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Google Inc//Google Calendar 70.9054//EN
+BEGIN:VTIMEZONE
+TZID:America/Sao_Paulo
+X-LIC-LOCATION:America/Sao_Paulo
+BEGIN:STANDARD
+TZOFFSETFROM:-0300
+TZOFFSETTO:-0300
+TZNAME:-03
+DTSTART:19700101T000000
+END:STANDARD
+END:VTIMEZONE
+BEGIN:VEVENT
+UID:unica@google.com
+DTSTART;TZID=America/Sao_Paulo:20261117T100000
+DTEND;TZID=America/Sao_Paulo:20261117T110000
+SUMMARY:Alinhamento do portal
+X-GOOGLE-CONFERENCE:https://meet.google.com/abc-defg-hij
+END:VEVENT
+BEGIN:VEVENT
+UID:semanal@google.com
+DTSTART;TZID=America/Sao_Paulo:20261005T090000
+DTEND;TZID=America/Sao_Paulo:20261005T093000
+RRULE:FREQ=WEEKLY;BYDAY=MO
+EXDATE;TZID=America/Sao_Paulo:20261123T090000
+SUMMARY:Planejamento
+END:VEVENT
+BEGIN:VEVENT
+UID:semanal@google.com
+RECURRENCE-ID;TZID=America/Sao_Paulo:20261130T090000
+DTSTART;TZID=America/Sao_Paulo:20261130T140000
+DTEND;TZID=America/Sao_Paulo:20261130T143000
+SUMMARY:Planejamento (remarcado)
+END:VEVENT
+BEGIN:VEVENT
+UID:dia@google.com
+DTSTART;VALUE=DATE:20261118
+DTEND;VALUE=DATE:20261119
+SUMMARY:Feriado da empresa
+END:VEVENT
+BEGIN:VEVENT
+UID:cancelada@google.com
+DTSTART:20261117T150000Z
+DTEND:20261117T160000Z
+STATUS:CANCELLED
+SUMMARY:Cancelada
+END:VEVENT
+BEGIN:VEVENT
+UID:teams@outlook
+DTSTART:20261119T180000Z
+DTEND:20261119T190000Z
+SUMMARY:Revisão com o cliente
+LOCATION:Microsoft Teams Meeting
+DESCRIPTION:Entrar: https://teams.microsoft.com/l/meetup-join/19%3ameeting_x/0?context=abc\\nObrigado
+END:VEVENT
+BEGIN:VEVENT
+UID:antiga@google.com
+DTSTART:20250101T120000Z
+DTEND:20250101T130000Z
+SUMMARY:Antiga
+END:VEVENT
+END:VCALENDAR`;
+
+const DE = Date.parse('2026-11-16T03:00:00Z'); // 16/11, 0 h em São Paulo
+const ATE = DE + 21 * 24 * 3600e3;
+const ler = () => reunioesDoIcs(ICS, 'trabalho', DE, ATE);
+const iso = (r: Reuniao) => new Date(r.inicio).toISOString();
+
+describe('agenda pelo link iCal', () => {
+  it('lê as reuniões do período em ordem, no fuso do arquivo', () => {
+    expect(ler().map((r) => [r.titulo, iso(r)])).toEqual([
+      ['Planejamento', '2026-11-16T12:00:00.000Z'],
+      ['Alinhamento do portal', '2026-11-17T13:00:00.000Z'],
+      ['Feriado da empresa', new Date(2026, 10, 18).toISOString()],
+      ['Revisão com o cliente', '2026-11-19T18:00:00.000Z'],
+      ['Planejamento (remarcado)', '2026-11-30T17:00:00.000Z'],
+    ]);
+  });
+
+  it('reunião que se repete respeita a data excluída e a ocorrência remarcada', () => {
+    const plan = ler().filter((r) => r.titulo.startsWith('Planejamento'));
+    expect(plan.map(iso)).toEqual(['2026-11-16T12:00:00.000Z', '2026-11-30T17:00:00.000Z']);
+  });
+
+  it('cancelada e fora do período ficam de fora', () => {
+    const titulos = ler().map((r) => r.titulo);
+    expect(titulos).not.toContain('Cancelada');
+    expect(titulos).not.toContain('Antiga');
+  });
+
+  it('acha o link da chamada (Meet e Teams)', () => {
+    const r = ler();
+    expect(r.find((x) => x.titulo === 'Alinhamento do portal')!.link).toBe('https://meet.google.com/abc-defg-hij');
+    expect(r.find((x) => x.titulo === 'Revisão com o cliente')!.link).toBe('https://teams.microsoft.com/l/meetup-join/19%3ameeting_x/0?context=abc');
+    expect(r.find((x) => x.titulo === 'Planejamento')!.link).toBeNull();
+  });
+
+  it('dia inteiro é marcado', () => {
+    expect(ler().find((x) => x.titulo === 'Feriado da empresa')!.diaInteiro).toBe(true);
+  });
+
+  it('momento: agora, logo (15 min), depois e passou', () => {
+    const r = ler().find((x) => x.titulo === 'Alinhamento do portal')!;
+    expect(momento(r, r.inicio - 20 * 60e3)).toBe('depois');
+    expect(momento(r, r.inicio - 10 * 60e3)).toBe('logo');
+    expect(momento(r, r.inicio + 60e3)).toBe('agora');
+    expect(momento(r, r.fim)).toBe('passou');
+  });
+
+  it('agrupa por dia: hoje, amanhã e os seguintes', () => {
+    const t = Date.parse('2026-11-16T13:00:00Z');
+    const dias = porDia(ler(), t);
+    expect(dias.map((d) => d.rotulo).slice(0, 2)).toEqual(['Hoje', 'Amanhã']);
+    expect(dias[0].reunioes.map((r) => r.titulo)).toEqual(['Planejamento']);
+    expect(dias[2].rotulo).toMatch(/^[A-ZÀ-Ú]/);
+  });
+
+  it('reuniões de agendas diferentes saem em ordem de horário', () => {
+    const de = (agenda: string, h: number): Reuniao => ({ id: `${agenda}${h}`, titulo: `${agenda} ${h}h`, inicio: Date.parse(`2026-11-16T${h}:00:00Z`), fim: Date.parse(`2026-11-16T${h}:30:00Z`), diaInteiro: false, local: '', link: null, agenda });
+    const t = Date.parse('2026-11-16T03:00:00Z');
+    expect(porDia([de('trabalho', 15), de('trabalho', 18), de('pessoal', 12)], t)[0].reunioes.map((r) => r.titulo)).toEqual(['pessoal 12h', 'trabalho 15h', 'trabalho 18h']);
+  });
+});

@@ -13,7 +13,7 @@ import { dur } from '../domain/tempo';
 import type { Item } from '../domain/tipos';
 
 export function Quadro() {
-  const { S, t, rota, modo, setModo, abrirProjetos, reduz, atualizar, avisar } = useApp();
+  const { S, t, rota, modo, setModo, abrirProjetos, abrirIntegracoes, demonstracao, reduz, atualizar, avisar } = useApp();
   const lista = ativos(S.projetos);
   // projeto arquivado ou inexistente na URL cai em "Todos"
   const filtro = lista.some((p) => p.id === rota.sub) ? rota.sub : 'todos';
@@ -70,6 +70,7 @@ export function Quadro() {
             );
           })}
           <button className="filtro" type="button" data-abrir-projetos="" onClick={() => abrirProjetos()}><Ico nome="editar" /><span>Projetos</span></button>
+          {!demonstracao && <button className="filtro" type="button" data-abrir-integracoes="" onClick={abrirIntegracoes}><Ico nome="integrar" /><span>Integrações</span></button>}
         </div>
         {lista.length === 0 && (
           <div className="ideias__vazio" data-quadro-vazio="">
@@ -119,6 +120,7 @@ function Cartao({ i }: { i: Item }) {
           {modo === 'prazo' && <span className="cartao__status">{STATUS[i.status]}</span>}
           {!!i.imagens?.length && <span className="cartao__img" data-tip={`${i.imagens.length} ${i.imagens.length === 1 ? 'imagem' : 'imagens'}`}><Ico nome="imagem" /><span>{i.imagens.length}</span><span className="sr">{i.imagens.length === 1 ? ' imagem' : ' imagens'}</span></span>}
           {i.checklist.length > 0 && <span className="cartao__ck">{`${i.checklist.filter((c) => c.feito).length}/${i.checklist.length}`}</span>}
+          {i.origem && <span className="origem" data-tip="Veio do Jira. O que muda aqui não volta para lá.">Jira</span>}
         </span>
       </button>
       {prox && (
