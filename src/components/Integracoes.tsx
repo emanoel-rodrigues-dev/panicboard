@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { useApp } from '../app/contexto';
 import type { Integracao } from '../data/integracoes';
 import { CORES } from '../domain/projetos';
@@ -91,18 +92,23 @@ function FormJira({ onFim }: { onFim: () => void }) {
   const { integracoes, conexoes, avisar, reduz } = useApp();
   const jiras = (conexoes.lista ?? []).filter((i) => i.tipo === 'jira');
   // conectando outro Jira com o mesmo e-mail: o token já salvo serve, não precisa colar de novo
-  const [d, setD] = useState({ sites: '', email: jiras[0]?.config.email ?? '', segredo: '', jql: '' });
+  const [d, setD] = useState({ email: jiras[0]?.config.email ?? '', segredo: '', jql: '' });
+  // um campo por Jira: o botão ao lado acrescenta o próximo
+  const [sites, setSites] = useState(['']);
+  const mudarSite = (n: number, v: string) => { setSites((s) => s.map((x, k) => (k === n ? v : x))); setErro(''); };
+  const maisUm = () => { flushSync(() => setSites((s) => [...s, ''])); document.querySelector<HTMLElement>(`#j-site-${sites.length}`)?.focus(); };
+  const tirar = (n: number) => { flushSync(() => setSites((s) => s.filter((_, k) => k !== n))); document.querySelector<HTMLElement>(`#j-site-${Math.max(0, n - 1)}`)?.focus(); };
   const tokenSalvo = jiras.some((j) => j.config.email?.toLowerCase() === d.email.trim().toLowerCase());
   const [erro, setErro] = useState('');
   const [salvando, setSalvando] = useState(false);
-  useEffect(() => { mostrar('[data-form-jira] .ficha__acoes', reduz); document.querySelector<HTMLElement>('#j-site')?.focus({ preventScroll: true }); }, [reduz]);
+  useEffect(() => { mostrar('[data-form-jira] .ficha__acoes', reduz); document.querySelector<HTMLElement>('#j-site-0')?.focus({ preventScroll: true }); }, [reduz]);
   const mudar = (k: keyof typeof d, v: string) => { setD((x) => ({ ...x, [k]: v })); setErro(''); };
   const salvar = async (e: FormEvent) => {
     e.preventDefault();
-    if (!d.sites.trim() || !d.email.trim() || (!d.segredo.trim() && !tokenSalvo)) { setErro('Preencha o endereço, o e-mail e o token.'); return; }
+    if (!sites.some((x) => x.trim()) || !d.email.trim() || (!d.segredo.trim() && !tokenSalvo)) { setErro('Preencha o endereço, o e-mail e o token.'); return; }
     setSalvando(true);
     try {
-      const novas = await integracoes!.salvar({ tipo: 'jira', ...d });
+      const novas = await integracoes!.salvar({ tipo: 'jira', ...d, sites: sites.join('\n') });
       await conexoes.recarregar();
       avisar(`${novas.length === 1 ? `Jira ${novas[0].nome} conectado` : `${novas.length} Jiras conectados`}. Lendo as tarefas…`);
       onFim();
@@ -114,11 +120,19 @@ function FormJira({ onFim }: { onFim: () => void }) {
   };
   return (
     <form className="integ__form" data-form-jira="" noValidate onSubmit={(e) => void salvar(e)}>
-      <div className="campo">
-        <label htmlFor="j-site">Endereços do Jira</label>
-        <textarea id="j-site" rows={2} value={d.sites} autoComplete="off" spellCheck={false} aria-describedby="j-site-dica" placeholder={'empresa.atlassian.net\noutra-empresa.atlassian.net'} onChange={(e) => mudar('sites', e.target.value)} />
-        <p className="ficha__salvo" id="j-site-dica">Um por linha. Se o seu e-mail participa de vários Jiras, coloque todos: as tarefas de cada um entram no quadro, cada projeto com a sua cor.</p>
-      </div>
+      <fieldset className="campo">
+        <legend>Endereços do Jira</legend>
+        {sites.map((x, n) => (
+          <div key={n} className="integ__site">
+            <input id={`j-site-${n}`} value={x} autoComplete="off" spellCheck={false} aria-label={`Endereço do Jira ${n + 1}`} aria-describedby="j-site-dica" placeholder={n === 0 ? 'empresa.atlassian.net' : 'outra-empresa.atlassian.net'}
+              onChange={(e) => mudarSite(n, e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && n === sites.length - 1 && x.trim()) { e.preventDefault(); maisUm(); } }} />
+            {n === sites.length - 1
+              ? <button className="integ__mais" type="button" data-mais-site="" aria-label="Adicionar outro Jira" data-tip="Adicionar outro Jira" disabled={!x.trim()} onClick={maisUm}><Ico nome="mais" /></button>
+              : <button className="integ__mais" type="button" data-tirar-site={n} aria-label={`Tirar ${x || `o Jira ${n + 1}`}`} data-tip="Tirar" onClick={() => tirar(n)}><Ico nome="fechar" /></button>}
+          </div>
+        ))}
+        <p className="ficha__salvo" id="j-site-dica">Participa de vários Jiras com o mesmo e-mail? Preencha um e clique no + para o próximo: as tarefas de todos entram no quadro, cada projeto com a sua cor.</p>
+      </fieldset>
       <div className="campo">
         <label htmlFor="j-email">E-mail da conta do Jira</label>
         <input id="j-email" type="email" value={d.email} autoComplete="off" spellCheck={false} onChange={(e) => mudar('email', e.target.value)} />

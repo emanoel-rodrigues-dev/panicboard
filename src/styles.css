@@ -621,6 +621,11 @@ html[data-arrastando], html[data-arrastando] * { cursor: grabbing !important; }
 .integ__jql { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
 .integ__sync { display: grid; gap: 6px; justify-items: start; }
 .integ__form { display: grid; gap: var(--s-4); padding: var(--s-4); border: 1px solid var(--line-2); border-radius: var(--r-md); }
+.integ__site { display: flex; gap: 8px; align-items: center; }
+.integ__mais { flex: none; width: 48px; height: 48px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line-2); background: var(--campo-bg); color: var(--ink); cursor: pointer; transition: border-color 150ms var(--ease); }
+.integ__mais:hover:not(:disabled) { border-color: var(--ink); }
+.integ__mais:disabled { opacity: .45; cursor: default; }
+.integ__mais .ico { width: 20px; height: 20px; }
 /* a gaveta rola até os botões do formulário que abriu, com folga embaixo */
 .integ__form .ficha__acoes { scroll-margin-bottom: var(--s-5); }
 .integ__passos { display: grid; gap: 4px; }
