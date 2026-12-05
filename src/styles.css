@@ -615,6 +615,15 @@ html[data-arrastando], html[data-arrastando] * { cursor: grabbing !important; }
 .ficha__origem { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 12px; border: 1px dashed var(--line-2); border-radius: var(--r-md); font-size: 14px; color: var(--muted); }
 .ficha__origem .link { display: inline-flex; align-items: center; gap: 4px; color: var(--ink); }
 .ficha__origem .link .ico { width: 15px; height: 15px; stroke-width: 2.2; }
+.ficha__jira { flex-direction: column; align-items: stretch; gap: 10px; }
+.ficha__jira-cab { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--ink); }
+.ficha__jira-cab .link { margin-left: auto; }
+.ficha__jira-dados { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 16px; margin: 0; }
+.ficha__jira-dados dt { font-size: 12px; font-weight: 600; color: var(--muted); }
+.ficha__jira-dados dd { margin: 2px 0 0; color: var(--ink); overflow-wrap: anywhere; }
+.ficha__jira-nota { font-size: 13px; }
+.ficha__rotulo { font-weight: 600; }
+.ficha__jira-desc { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow: auto; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: var(--r-md); }
 .integ { gap: 12px; padding-top: var(--s-4); border-top: 1px solid var(--line); }
 .integ__item { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
 .integ__txt { display: grid; gap: 2px; min-width: 0; }

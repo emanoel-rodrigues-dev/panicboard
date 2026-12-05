@@ -2,7 +2,7 @@
 import { PRIO, STATUS } from './motor';
 import { CORES, curtoDe, limparSigla } from './projetos';
 import { fmtCurta } from './tempo';
-import type { CamposJira, Estado, Item, Prioridade, Projeto, Status } from './tipos';
+import type { CamposJira, Estado, InfoJira, Item, Prioridade, Projeto, Status } from './tipos';
 
 /** a tarefa como a busca do Jira devolve, só com os campos que o PanicBoard pede */
 export interface TarefaJira {
@@ -14,6 +14,13 @@ export interface TarefaJira {
     duedate?: string | null;
     description?: unknown;
     project?: { key?: string; name?: string } | null;
+    issuetype?: { name?: string } | null;
+    assignee?: { displayName?: string } | null;
+    reporter?: { displayName?: string } | null;
+    labels?: string[] | null;
+    created?: string | null;
+    updated?: string | null;
+    parent?: { key?: string; fields?: { summary?: string } } | null;
   };
 }
 
@@ -51,11 +58,15 @@ export function textoDoAdf(adf: unknown): string {
   return textoDoNo(adf).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-/** pela categoria do status (a mesma em qualquer Jira); revisão e backlog só dá para saber pelo nome */
+/**
+ * Pela categoria do status (a mesma em qualquer Jira); revisão e backlog só dá para saber pelo nome.
+ * Backlog vale em qualquer categoria: há Jiras em que o status "Backlog" está na categoria "em andamento".
+ */
 export function statusDoJira(nome = '', categoria = ''): Status {
   if (categoria === 'done') return 'feito';
-  if (categoria === 'indeterminate') return /review|revis|qa\b|homolog|test|valida/i.test(nome) ? 'revisao' : 'fazendo';
-  return /backlog/i.test(nome) ? 'backlog' : 'fazer';
+  if (/backlog/i.test(nome)) return 'backlog';
+  if (categoria === 'indeterminate') return /review|revis|an[aá]lis|qa\b|homolog|test|valida/i.test(nome) ? 'revisao' : 'fazendo';
+  return 'fazer';
 }
 
 export function prioridadeDoJira(nome = ''): Prioridade {
@@ -78,6 +89,23 @@ export function camposDoJira(t: TarefaJira): CamposJira {
     prioridade: prioridadeDoJira(f.priority?.name),
     prazo: prazoDoJira(f.duedate),
     descricao: textoDoAdf(f.description),
+  };
+}
+
+const dataOuNulo = (v?: string | null) => (v && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null);
+
+/** o que o Jira mostra da tarefa e o PanicBoard só exibe */
+export function infoDoJira(t: TarefaJira): InfoJira {
+  const f = t.fields;
+  return {
+    status: f.status?.name ?? '',
+    tipo: f.issuetype?.name ?? '',
+    responsavel: f.assignee?.displayName ?? null,
+    relator: f.reporter?.displayName ?? null,
+    etiquetas: Array.isArray(f.labels) ? f.labels.filter((x) => typeof x === 'string') : [],
+    pai: f.parent?.key ? { chave: f.parent.key, titulo: f.parent.fields?.summary ?? '' } : null,
+    criado: dataOuNulo(f.created),
+    atualizado: dataOuNulo(f.updated),
   };
 }
 
@@ -164,17 +192,19 @@ export function sincronizarJira(S: Estado, lotes: LoteJira[], t: number): Result
         const item: Item = {
           ...jira, id: idLivre(S2.itens, tarefa.key), projeto, checklist: [], criado: em, atualizado: em,
           historico: [{ em, texto: `Veio do Jira (${tarefa.key})` }],
-          origem: { tipo: 'jira', site, chave: tarefa.key, base: jira },
+          origem: { tipo: 'jira', site, chave: tarefa.key, base: jira, info: infoDoJira(tarefa) },
         };
         estado = { ...S2, itens: [...S2.itens, item] };
         novas.push(item.id);
         continue;
       }
       const base = atual.origem!.base;
+      const info = infoDoJira(tarefa);
       const mudou = CAMPOS.filter((c) => jira[c] !== base[c] && jira[c] !== atual[c]);
       const baseMudou = CAMPOS.some((c) => jira[c] !== base[c]);
-      if (!mudou.length && !baseMudou) continue;
-      const novo: Item = { ...atual, origem: { ...atual.origem!, base: jira } };
+      const infoMudou = JSON.stringify(info) !== JSON.stringify(atual.origem!.info);
+      if (!mudou.length && !baseMudou && !infoMudou) continue;
+      const novo: Item = { ...atual, origem: { ...atual.origem!, base: jira, info } };
       for (const c of mudou) Object.assign(novo, { [c]: jira[c] });
       if (mudou.length) {
         novo.atualizado = em;

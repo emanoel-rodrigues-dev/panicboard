@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { excluirItem, juntarProjetos, mudarCampo } from './acoes';
-import { camposDoJira, prazoDoJira, prioridadeDoJira, sincronizarJira, statusDoJira, textoDoAdf, type TarefaJira } from './jira';
+import { camposDoJira, infoDoJira, prazoDoJira, prioridadeDoJira, sincronizarJira, statusDoJira, textoDoAdf, type TarefaJira } from './jira';
 import { criarProjeto } from './projetos';
 import { montarExemplo } from './seed';
 import { H } from './tempo';
@@ -30,7 +30,9 @@ describe('campos do Jira', () => {
     expect(statusDoJira('In Progress', 'indeterminate')).toBe('fazendo');
     expect(statusDoJira('Code Review', 'indeterminate')).toBe('revisao');
     expect(statusDoJira('Em homologação', 'indeterminate')).toBe('revisao');
+    expect(statusDoJira('Em análise', 'indeterminate')).toBe('revisao');
     expect(statusDoJira('Backlog', 'new')).toBe('backlog');
+    expect(statusDoJira('BACKLOG', 'indeterminate')).toBe('backlog');
     expect(statusDoJira('A fazer', 'new')).toBe('fazer');
   });
 
@@ -158,6 +160,30 @@ describe('sincronizar com o Jira', () => {
   it('excluir uma demanda daqui não marca nada do Jira', () => {
     const [S2] = excluirItem(montarExemplo(T), 'PF-14')!;
     expect(S2.jiraFora).toBeUndefined();
+  });
+});
+
+describe('o que o Jira mostra da tarefa', () => {
+  it('status, tipo, pessoas, pai, etiquetas e datas', () => {
+    const info = infoDoJira(tarefa('PORTAL-7', {
+      status: { name: 'Em andamento', statusCategory: { key: 'indeterminate' } }, issuetype: { name: 'Bug' },
+      assignee: { displayName: 'Ana' }, reporter: null, labels: ['urgente'], created: '2026-11-10T12:00:00.000-0300',
+      parent: { key: 'PORTAL-1', fields: { summary: 'Épico do portal' } },
+    }));
+    expect(info).toEqual({
+      status: 'Em andamento', tipo: 'Bug', responsavel: 'Ana', relator: null, etiquetas: ['urgente'],
+      pai: { chave: 'PORTAL-1', titulo: 'Épico do portal' }, criado: '2026-11-10T15:00:00.000Z', atualizado: null,
+    });
+  });
+
+  it('vem junto na sincronização e é atualizado sem entrar no histórico', () => {
+    const { estado } = sync();
+    expect(estado.itens.find((i) => i.id === 'PORTAL-7')!.origem!.info!.status).toBe('To Do');
+    const { estado: S2, atualizadas } = sync(estado, [tarefa('PORTAL-7', { assignee: { displayName: 'Bia' } })], T + H);
+    const i = S2.itens.find((x) => x.id === 'PORTAL-7')!;
+    expect(i.origem!.info!.responsavel).toBe('Bia');
+    expect(atualizadas).toEqual([]);
+    expect(i.historico).toHaveLength(1);
   });
 });
 

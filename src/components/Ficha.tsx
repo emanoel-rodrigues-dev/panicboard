@@ -8,7 +8,7 @@ import { estadoItem, pedeAtencao, prazoTexto, PRIO, reacao, REGRAS, STATUS, TODO
 import { ativos, proj } from '../domain/projetos';
 import { as18h } from '../domain/raias';
 import { fmtCurta, isoParaLocal, paraLocal, prazoRotulo } from '../domain/tempo';
-import type { Imagem, Item, Prioridade } from '../domain/tipos';
+import type { Imagem, Item, OrigemJira, Prioridade } from '../domain/tipos';
 import { Calendario } from './Calendario';
 import { Gif } from './Gif';
 import { Ico, TagProjeto, vars } from './Icone';
@@ -200,31 +200,34 @@ export function Ficha({ alvo, onFechar, registrarPendente }: Props) {
       </div>
       {/* o nome da gaveta para leitores de tela; na tela, o título é o próprio campo grande logo abaixo */}
       <h2 id="gaveta-h" className="sr">{existente ? existente.titulo : 'Nova demanda'}</h2>
-      {existente?.origem && (
-        <p className="ficha__origem" data-origem="">
-          <span className="origem">Jira</span>
-          <span>{`Veio do Jira como ${existente.origem.chave}. O que você muda aqui fica só no PanicBoard.`}</span>
-          <a className="link" href={urlDoJira(existente.origem.site, existente.origem.chave)} target="_blank" rel="noopener noreferrer">Abrir no Jira<Ico nome="externo" /></a>
-        </p>
-      )}
+      {existente?.origem && <BlocoJira o={existente.origem} />}
       {r && existente && pedeAtencao(est) && (
         <div className={`ficha__reacao est--${est}`}><Gif key={r.id} r={r} chave={`ficha-${existente.id}`} classe="gif--mini" /><p><strong>{`${prazoTexto(existente, t)}.`}</strong>{` ${REGRAS[est].regra}`}</p></div>
       )}
       <div className="ficha__texto">
         <div className="campo">
           <label className="sr" htmlFor="f-titulo">Título</label>
-          <textarea id="f-titulo" ref={campoTitulo} className="ficha__titulo" name="titulo" rows={1} value={titulo} autoComplete="off" placeholder="O que precisa ser feito?"
+          <textarea id="f-titulo" ref={campoTitulo} className="ficha__titulo" name="titulo" rows={1} value={titulo} autoComplete="off" placeholder="O que precisa ser feito?" readOnly={!!existente?.origem}
             aria-describedby="f-titulo-erro" aria-invalid={erroTitulo || undefined}
             // o título é uma linha só: Enter cria (ficha nova) ou salva (ficha existente), e quebras coladas viram espaço
             onKeyDown={(e: KeyboardEvent<HTMLTextAreaElement>) => { if (e.key === 'Enter') { e.preventDefault(); if (novo) e.currentTarget.form?.requestSubmit(); else e.currentTarget.blur(); } }}
             onChange={(e) => { const v = e.target.value.replace(/\s*\n\s*/g, ' '); setTitulo(v); if (v.trim()) setErroTitulo(false); }} onBlur={() => salvarCampo('titulo', titulo)} />
           <p className="field__error" id="f-titulo-erro" hidden={!erroTitulo}>Escreva um título para a demanda.</p>
         </div>
-        <div className="campo">
-          <label htmlFor="f-desc">Detalhes técnicos</label>
-          <textarea id="f-desc" ref={campoDesc} className="ficha__desc" name="descricao" rows={2} value={descricao} placeholder="Contexto, links, passos para reproduzir…"
-            onChange={(e) => setDescricao(e.target.value)} onBlur={() => salvarCampo('descricao', descricao)} />
-        </div>
+        {existente?.origem ? (
+          <div className="campo" data-jira-desc="">
+            <p className="ficha__rotulo">Descrição no Jira</p>
+            {existente.origem.base.descricao
+              ? <p className="ficha__jira-desc">{existente.origem.base.descricao}</p>
+              : <p className="ficha__salvo">Sem descrição no Jira.</p>}
+          </div>
+        ) : (
+          <div className="campo">
+            <label htmlFor="f-desc">Detalhes técnicos</label>
+            <textarea id="f-desc" ref={campoDesc} className="ficha__desc" name="descricao" rows={2} value={descricao} placeholder="Contexto, links, passos para reproduzir…"
+              onChange={(e) => setDescricao(e.target.value)} onBlur={() => salvarCampo('descricao', descricao)} />
+          </div>
+        )}
       </div>
       {(novo || ativos(S.projetos).some((x) => x.id === i.projeto)) && (
         <fieldset className="campo"><legend>Projeto</legend><div className="opcoes">
@@ -286,5 +289,36 @@ export function Ficha({ alvo, onFechar, registrarPendente }: Props) {
           </>
         : <div className="ficha__acoes"><button className="btn btn--primary" type="submit">Criar demanda</button><button className="btn btn--secondary" type="button" data-fechar="" onClick={onFechar}>Cancelar</button></div>}
     </form>
+  );
+}
+
+/** o que o Jira mostra da tarefa: só leitura, igual ao que está lá */
+function BlocoJira({ o }: { o: OrigemJira }) {
+  const info = o.info;
+  const data = (v: string | null | undefined) => (v ? fmtCurta.format(Date.parse(v)) : null);
+  const linhas: [string, string | null][] = info ? [
+    ['Status no Jira', info.status || null],
+    ['Tipo', info.tipo || null],
+    ['Responsável', info.responsavel ?? 'Ninguém'],
+    ['Relator', info.relator],
+    ['Pai', info.pai ? `${info.pai.chave}${info.pai.titulo ? ` · ${info.pai.titulo}` : ''}` : null],
+    ['Etiquetas', info.etiquetas.length ? info.etiquetas.join(', ') : null],
+    ['Criada', data(info.criado)],
+    ['Atualizada', data(info.atualizado)],
+  ] : [];
+  return (
+    <section className="ficha__origem ficha__jira" data-origem="" aria-label={`Do Jira, ${o.chave}`}>
+      <p className="ficha__jira-cab">
+        <span className="origem">Jira</span>
+        <strong>{o.chave}</strong>
+        <a className="link" href={urlDoJira(o.site, o.chave)} target="_blank" rel="noopener noreferrer">Abrir no Jira<Ico nome="externo" /></a>
+      </p>
+      {linhas.some(([, v]) => v) && (
+        <dl className="ficha__jira-dados">
+          {linhas.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+        </dl>
+      )}
+      <p className="ficha__jira-nota">Título e descrição vêm do Jira. Projeto, status, prazo e passos daqui ficam só no PanicBoard.</p>
+    </section>
   );
 }

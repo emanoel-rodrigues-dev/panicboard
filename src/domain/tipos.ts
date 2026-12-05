@@ -32,6 +32,21 @@ export interface OrigemJira {
   chave: string;
   /** como os campos estavam no Jira na última sincronização: só o que mudou lá desde então sobrescreve o daqui */
   base: CamposJira;
+  /** o que o Jira mostra da tarefa, só para ler aqui (ausente nas trazidas antes disso) */
+  info?: InfoJira;
+}
+
+export interface InfoJira {
+  /** nome do status no Jira, como "Em andamento" */
+  status: string;
+  tipo: string;
+  responsavel: string | null;
+  relator: string | null;
+  etiquetas: string[];
+  /** tarefa pai ou épico */
+  pai: { chave: string; titulo: string } | null;
+  criado: string | null;
+  atualizado: string | null;
 }
 
 export interface Item {

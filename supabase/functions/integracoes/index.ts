@@ -17,7 +17,7 @@ class Falha extends Error {
 
 const SITE = /^[a-z0-9][a-z0-9-]{0,62}\.atlassian\.net$/;
 const JQL_PADRAO = 'assignee = currentUser() AND (statusCategory != Done OR updated >= -14d) ORDER BY updated DESC';
-const CAMPOS = 'summary,status,priority,duedate,description,project';
+const CAMPOS = 'summary,status,priority,duedate,description,project,issuetype,assignee,reporter,labels,created,updated,parent';
 const MAX_TAREFAS = 500;
 const MAX_ICS = 15 * 1024 * 1024;
 const TEMPO = 20_000;
