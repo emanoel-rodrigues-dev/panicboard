@@ -94,12 +94,33 @@ function siglaLivre(projetos: Projeto[], chaveProjeto: string): string {
   return opcoes.find((s) => !usadas.has(s)) ?? base;
 }
 
-/** o projeto que recebe as tarefas de um projeto do Jira; criado na primeira vez, depois a pessoa edita nome e cor à vontade */
-function garantirProjeto(S: Estado, t: TarefaJira): [Estado, string] {
-  const chave = t.fields.project?.key || t.key.split('-')[0] || 'JIRA';
+const chaveDoProjeto = (chaveTarefa: string) => chaveTarefa.slice(0, Math.max(0, chaveTarefa.lastIndexOf('-')));
+const simples = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/** um projeto do PanicBoard que já é o mesmo do Jira: mesmo nome, sigla igual à chave, ou o primeiro nome do Jira igual ao nome */
+function projetoParecido(S: Estado, nome: string, chave: string): Projeto | undefined {
+  const n = simples(nome), k = simples(chave), primeiro = simples(nome.trim().split(/\s+/)[0] ?? '');
+  return S.projetos.filter((p) => !p.arquivado && !p.id.startsWith('jira-')).find((p) => {
+    const nomes = [simples(p.nome), simples(p.curto)];
+    return nomes.includes(n) || simples(p.sigla) === k || nomes.includes(k) || (primeiro.length >= 3 && nomes.includes(primeiro));
+  });
+}
+
+/**
+ * O projeto que recebe as tarefas de um projeto do Jira. Antes de criar um, usa (nesta ordem) o projeto que já recebeu
+ * tarefas desse projeto do Jira (inclusive depois de juntado em outro) ou um projeto com o mesmo nome.
+ * Criado na primeira vez, depois a pessoa edita nome e cor à vontade.
+ */
+function garantirProjeto(S: Estado, site: string, t: TarefaJira): [Estado, string] {
+  const chave = t.fields.project?.key || chaveDoProjeto(t.key) || 'JIRA';
   const id = idDoProjeto(chave);
   if (S.projetos.some((p) => p.id === id)) return [S, id];
+  const ativo = (pid: string) => S.projetos.some((p) => p.id === pid && !p.arquivado);
+  const irma = S.itens.find((i) => i.origem?.site === site && chaveDoProjeto(i.origem.chave) === chave && ativo(i.projeto));
+  if (irma) return [S, irma.projeto];
   const nome = (t.fields.project?.name ?? '').trim().slice(0, 120) || chave;
+  const parecido = projetoParecido(S, nome, chave);
+  if (parecido) return [S, parecido.id];
   const c = CORES[S.projetos.length % CORES.length];
   const p: Projeto = { id, sigla: siglaLivre(S.projetos, chave), nome, curto: curtoDe(nome).slice(0, 60), cor: c.cor, tinta: c.tinta };
   return [{ ...S, projetos: [...S.projetos, p] }, id];
@@ -139,7 +160,7 @@ export function sincronizarJira(S: Estado, lotes: LoteJira[], t: number): Result
       const jira = camposDoJira(tarefa);
       const atual = estado.itens.find((i) => i.origem?.site === site && i.origem.chave === tarefa.key);
       if (!atual) {
-        const [S2, projeto] = garantirProjeto(estado, tarefa);
+        const [S2, projeto] = garantirProjeto(estado, site, tarefa);
         const item: Item = {
           ...jira, id: idLivre(S2.itens, tarefa.key), projeto, checklist: [], criado: em, atualizado: em,
           historico: [{ em, texto: `Veio do Jira (${tarefa.key})` }],

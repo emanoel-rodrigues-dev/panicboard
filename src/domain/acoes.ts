@@ -125,6 +125,37 @@ export function moverItem(S: Estado, id: string, pid: string, t: number): [Estad
   return [{ ...S, seq: { ...S.seq, [pid]: n }, itens: S.itens.map((x) => (x.id === id ? novo : x)), ideias: trocarIdeia(S, id, chave) }, novo, desfazer];
 }
 
+/**
+ * Junta um projeto em outro: as demandas passam para o destino com o código que já tinham e o projeto de origem some.
+ * As próximas tarefas do Jira desse projeto seguem as que vieram antes (ver garantirProjeto, em jira.ts).
+ * Devolve também a função que desfaz (o projeto volta, com as demandas que eram dele).
+ */
+export function juntarProjetos(S: Estado, de: string, para: string, t: number): [Estado, (s: Estado) => Estado] | null {
+  const origem = S.projetos.find((p) => p.id === de), destino = S.projetos.find((p) => p.id === para);
+  if (!origem || !destino || de === para) return null;
+  const ids = new Set(S.itens.filter((i) => i.projeto === de).map((i) => i.id));
+  const pos = S.projetos.indexOf(origem);
+  const { [de]: seqDe, ...seq } = S.seq;
+  const itens = S.itens.map((i) => {
+    if (!ids.has(i.id)) return i;
+    const novo: Item = { ...i, projeto: para };
+    registrar(novo, `Projeto ${origem.curto} juntado em ${destino.curto}`, t);
+    return novo;
+  });
+  const desfazer = (s: Estado): Estado => {
+    if (s.projetos.some((p) => p.id === de)) return s;
+    const projetos = [...s.projetos];
+    projetos.splice(Math.min(pos, projetos.length), 0, origem);
+    return {
+      ...s,
+      projetos,
+      seq: seqDe === undefined ? s.seq : { ...s.seq, [de]: seqDe },
+      itens: s.itens.map((i) => (ids.has(i.id) && i.projeto === para ? { ...i, projeto: de } : i)),
+    };
+  };
+  return [{ ...S, projetos: S.projetos.filter((p) => p.id !== de), seq, itens }, desfazer];
+}
+
 export function novaIdeia(S: Estado, texto: string, t: number): Estado {
   const seqIdeia = (S.seqIdeia || S.ideias.length) + 1;
   const ideia: Ideia = { id: `ID-${seqIdeia}`, texto, criado: iso(t), promovida: null };

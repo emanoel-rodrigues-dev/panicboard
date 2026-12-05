@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { $, useApp } from '../app/contexto';
+import { juntarProjetos } from '../domain/acoes';
 import { pendentesDoProjeto } from '../domain/motor';
 import { arquivarProjeto, ativos, CORES, coresDaImagem, criarProjeto, editarProjeto, lerHex, limparSigla, rgbParaHex, sugerirSigla, tintaPara, validarProjeto, type DadosProjeto, type ErrosProjeto } from '../domain/projetos';
 import type { Projeto } from '../domain/tipos';
@@ -63,13 +64,14 @@ function ListaProjetos({ onEditar, onFechar }: { onEditar: (id: string) => void;
 }
 
 function FormProjeto({ p, depois, onVoltar, onFechar }: { p?: Projeto; depois?: 'demanda'; onVoltar: (id?: string) => void; onFechar: () => void }) {
-  const { S, atualizar, avisar, reduz, novaDemanda } = useApp();
+  const { S, t, atualizar, avisar, reduz, novaDemanda } = useApp();
   const [d, setD] = useState<DadosProjeto>(() => ({ nome: p?.nome ?? '', curto: p?.curto ?? '', sigla: p?.sigla ?? '', cor: p?.cor ?? CORES[S.projetos.length % CORES.length].cor }));
   // sigla sugerida pelo nome até a pessoa escrever a dela
   const [siglaManual, setSiglaManual] = useState(!!p);
   const [erros, setErros] = useState<ErrosProjeto>({});
   // "Outra cor": a cor digitada em hex, fora da lista
   const [outra, setOutra] = useState(() => !!p && !CORES.some((c) => c.cor === p.cor));
+  const [juntando, setJuntando] = useState(false);
   const pendentes = p ? pendentesDoProjeto(S.itens, p.id).length : 0;
 
   const mudar = (campo: keyof DadosProjeto, v: string) => {
@@ -109,6 +111,15 @@ function FormProjeto({ p, depois, onVoltar, onFechar }: { p?: Projeto; depois?: 
     const novo = !p.arquivado;
     atualizar((s) => arquivarProjeto(s, p.id, novo));
     avisar(novo ? `${p.nome} arquivado.` : `${p.nome} voltou para o radar.`, novo ? { rotulo: 'Desfazer', fn: () => atualizar((s) => arquivarProjeto(s, p.id, false)) } : undefined);
+    onFechar();
+  };
+
+  const juntar = (destino: Projeto) => {
+    if (!p) return;
+    const r = juntarProjetos(S, p.id, destino.id, t);
+    if (!r) return;
+    atualizar(() => r[0]);
+    avisar(`${p.nome} juntado em ${destino.nome}.`, { rotulo: 'Desfazer', fn: () => atualizar(r[1]) });
     onFechar();
   };
 
@@ -180,6 +191,19 @@ function FormProjeto({ p, depois, onVoltar, onFechar }: { p?: Projeto; depois?: 
           <p className="ficha__salvo">{p.arquivado
             ? 'Arquivado: fora do radar e do quadro.'
             : `${pendentes ? `${pendentes} ${pendentes === 1 ? 'demanda pendente fica' : 'demandas pendentes ficam'} guardadas se arquivar.` : 'Nenhuma demanda pendente.'}`}</p>
+          <div className="ficha__acoes">
+            <button className="btn btn--secondary" type="button" data-juntar-abrir="" aria-expanded={juntando} onClick={() => setJuntando((j) => !j)}>Juntar com outro projeto</button>
+          </div>
+          {juntando && (
+            <>
+              <p className="ficha__salvo">{`As demandas de ${p.nome} passam para o projeto escolhido, com o código que já têm, e ${p.nome} deixa de existir. Tarefas novas do Jira desse projeto também vão para lá.`}</p>
+              <div className="opcoes" role="group" aria-label={`Juntar ${p.nome} em`} data-juntar="">
+                {ativos(S.projetos).filter((x) => x.id !== p.id).map((x) => (
+                  <button key={x.id} type="button" className="promo" style={vars({ '--pc': x.cor, '--pt': x.tinta })} data-juntar-em={x.id} aria-label={`Juntar em ${x.nome}`} onClick={() => juntar(x)}>{x.nome}</button>
+                ))}
+              </div>
+            </>
+          )}
         </>
       )}
     </form>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { excluirItem, mudarCampo } from './acoes';
+import { excluirItem, juntarProjetos, mudarCampo } from './acoes';
 import { camposDoJira, prazoDoJira, prioridadeDoJira, sincronizarJira, statusDoJira, textoDoAdf, type TarefaJira } from './jira';
 import { criarProjeto } from './projetos';
 import { montarExemplo } from './seed';
@@ -158,5 +158,56 @@ describe('sincronizar com o Jira', () => {
   it('excluir uma demanda daqui não marca nada do Jira', () => {
     const [S2] = excluirItem(montarExemplo(T), 'PF-14')!;
     expect(S2.jiraFora).toBeUndefined();
+  });
+});
+
+describe('projetos do Jira sem repetir', () => {
+  const comProjeto = (nome: string, curto = '', sigla = 'LG') => criarProjeto(montarExemplo(T), { nome, curto, sigla, cor: '#61b771' })![0];
+
+  it('projeto daqui com o mesmo nome (sem maiúsculas nem acentos) recebe as tarefas', () => {
+    const S = comProjeto('BITGOV', '', 'BG');
+    const { estado } = sync(S, [tarefa('BG-1', { project: { key: 'BG', name: 'bitgov' } })]);
+    expect(estado.projetos.some((p) => p.id.startsWith('jira-'))).toBe(false);
+    expect(estado.itens.find((i) => i.id === 'BG-1')!.projeto).toBe('bitgov');
+  });
+
+  it('o primeiro nome do projeto do Jira igual ao nome daqui também vale', () => {
+    const S = comProjeto('LUGA');
+    const { estado } = sync(S, [tarefa('LE-1', { project: { key: 'LE', name: 'Luga Energy' } }), tarefa('LE-2', { project: { key: 'LE', name: 'Luga Energy' } })]);
+    expect(estado.itens.filter((i) => i.projeto === 'luga')).toHaveLength(2);
+    expect(estado.projetos.some((p) => p.id === 'jira-le')).toBe(false);
+  });
+
+  it('nome diferente continua criando o projeto do Jira', () => {
+    const S = comProjeto('MetaMundi', '', 'MM');
+    const { estado } = sync(S, [tarefa('CRM-1', { project: { key: 'CRM', name: 'CRMundi' } })]);
+    expect(estado.itens.find((i) => i.id === 'CRM-1')!.projeto).toBe('jira-crm');
+  });
+
+  it('juntar: as demandas vão para o destino com o mesmo código e o projeto some; as próximas do Jira vão para o destino', () => {
+    const S0 = comProjeto('MetaMundi', '', 'MM');
+    const { estado: S1 } = sync(S0, [tarefa('CRM-1', { project: { key: 'CRM', name: 'CRMundi' } })]);
+    const [S2] = juntarProjetos(S1, 'jira-crm', 'metamundi', T)!;
+    expect(S2.projetos.some((p) => p.id === 'jira-crm')).toBe(false);
+    expect(S2.itens.find((i) => i.id === 'CRM-1')!.projeto).toBe('metamundi');
+    const { estado: S3, novas } = sync(S2, [tarefa('CRM-1', { project: { key: 'CRM', name: 'CRMundi' } }), tarefa('CRM-2', { project: { key: 'CRM', name: 'CRMundi' } })], T + H);
+    expect(novas).toEqual(['CRM-2']);
+    expect(S3.itens.find((i) => i.id === 'CRM-2')!.projeto).toBe('metamundi');
+    expect(S3.projetos.some((p) => p.id === 'jira-crm')).toBe(false);
+  });
+
+  it('desfazer a junção traz o projeto de volta com as demandas que eram dele', () => {
+    const S0 = comProjeto('MetaMundi', '', 'MM');
+    const { estado: S1 } = sync(S0, [tarefa('CRM-1', { project: { key: 'CRM', name: 'CRMundi' } })]);
+    const [S2, desfazer] = juntarProjetos(S1, 'jira-crm', 'metamundi', T)!;
+    const S3 = desfazer(S2);
+    expect(S3.projetos.map((p) => p.id)).toEqual(S1.projetos.map((p) => p.id));
+    expect(S3.itens.find((i) => i.id === 'CRM-1')!.projeto).toBe('jira-crm');
+  });
+
+  it('não junta um projeto nele mesmo nem em um que não existe', () => {
+    const S = montarExemplo(T);
+    expect(juntarProjetos(S, 'funil', 'funil', T)).toBeNull();
+    expect(juntarProjetos(S, 'funil', 'nao-existe', T)).toBeNull();
   });
 });
