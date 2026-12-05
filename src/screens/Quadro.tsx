@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { useAnimarCartoes } from '../app/animarCartoes';
 import { useArrastarCartoes } from '../app/arrastarCartoes';
 import { useApp } from '../app/contexto';
+import { preferencia } from '../data/armazenamento';
 import { Adiar } from '../components/Adiar';
 import { Ico, TagProjeto, vars } from '../components/Icone';
 import { NovaNaRaia } from '../components/NovaNaRaia';
@@ -12,18 +13,29 @@ import { desfazerSoltar, montarRaias, soltarNaRaia } from '../domain/raias';
 import { dur } from '../domain/tempo';
 import type { Item } from '../domain/tipos';
 
+type Origem = 'todas' | 'jira' | 'manuais';
+const ORIGENS: [Origem, string][] = [['todas', 'Todos'], ['jira', 'Jira'], ['manuais', 'Manuais']];
+const lerOrigem = (): Origem => {
+  const o = preferencia.ler('origem', 'todas');
+  return o === 'jira' || o === 'manuais' ? o : 'todas';
+};
+
 export function Quadro() {
   const { S, t, rota, modo, setModo, abrirProjetos, abrirIntegracoes, demonstracao, reduz, atualizar, avisar } = useApp();
   const lista = ativos(S.projetos);
   // projeto arquivado ou inexistente na URL cai em "Todos"
   const filtro = lista.some((p) => p.id === rota.sub) ? rota.sub : 'todos';
   const filtros = [{ id: 'todos', curto: 'Todos', cor: 'var(--ink)' }, ...lista];
+  const [origem, setOrigemEstado] = useState<Origem>(() => lerOrigem());
+  const setOrigem = (o: Origem) => { setOrigemEstado(o); preferencia.gravar('origem', o); };
+  const temJira = S.itens.some((i) => i.origem?.tipo === 'jira');
+  const daOrigem = (i: Item) => !temJira || origem === 'todas' || (origem === 'jira') === (i.origem?.tipo === 'jira');
   // demandas de projetos arquivados ficam guardadas, fora do quadro
-  const visiveis = S.itens.filter((i) => lista.some((p) => p.id === i.projeto));
+  const visiveis = S.itens.filter((i) => lista.some((p) => p.id === i.projeto) && daOrigem(i));
   const itens = visiveis.filter((i) => filtro === 'todos' || i.projeto === filtro);
   const raias = montarRaias(itens, modo, t);
   const quadro = useRef<HTMLDivElement>(null);
-  useAnimarCartoes(quadro, `${modo}|${filtro}`, reduz);
+  useAnimarCartoes(quadro, `${modo}|${filtro}|${origem}`, reduz);
   // arrastar e soltar: a coluna do soltar decide status (por status) ou prazo (por prazo); sempre dá para desfazer
   useArrastarCartoes(quadro, {
     reduz,
@@ -53,9 +65,16 @@ export function Quadro() {
       <div className="wrap">
         <div className="tela__topo">
           <h1 id="quadro-h" tabIndex={-1}>Quadro</h1>
-          <div className="seg" role="group" aria-label="Organizar por">
-            <button type="button" data-modo="prazo" aria-pressed={modo === 'prazo'} onClick={() => setModo('prazo')}>Por prazo</button>
-            <button type="button" data-modo="status" aria-pressed={modo === 'status'} onClick={() => setModo('status')}>Por status</button>
+          <div className="tela__segs">
+            {temJira && (
+              <div className="seg" role="group" aria-label="Mostrar cards">
+                {ORIGENS.map(([o, nome]) => <button key={o} type="button" data-origem={o} aria-pressed={origem === o} onClick={() => setOrigem(o)}>{nome}</button>)}
+              </div>
+            )}
+            <div className="seg" role="group" aria-label="Organizar por">
+              <button type="button" data-modo="prazo" aria-pressed={modo === 'prazo'} onClick={() => setModo('prazo')}>Por prazo</button>
+              <button type="button" data-modo="status" aria-pressed={modo === 'status'} onClick={() => setModo('status')}>Por status</button>
+            </div>
           </div>
         </div>
         <div className="filtros" role="group" aria-label="Filtrar por projeto" data-filtros="">

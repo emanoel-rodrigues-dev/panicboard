@@ -260,6 +260,7 @@ main { padding-top: var(--nav); }
 /* ---------- telas de trabalho ---------- */
 .tela { padding: var(--s-7) 0 var(--s-9); min-height: calc(100svh - var(--nav)); }
 .tela__topo { display: flex; align-items: center; justify-content: space-between; gap: var(--s-5); flex-wrap: wrap; }
+.tela__segs { display: flex; gap: var(--s-3); flex-wrap: wrap; }
 .tela h1 { font-size: clamp(36px, 2vw + 22px, 52px); font-stretch: 112%; }
 .seg { display: inline-flex; padding: 3px; border-radius: var(--r-btn); background: var(--surface-2); gap: 2px; }
 .seg button, .seg label span { display: inline-flex; align-items: center; min-height: 38px; padding: 0 16px; border: 0; border-radius: var(--r-btn); background: none; font-weight: 600; font-size: 15px; color: var(--muted); cursor: pointer; transition: background-color 150ms var(--ease), color 150ms var(--ease); }
