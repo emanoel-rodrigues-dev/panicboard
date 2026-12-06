@@ -1,4 +1,4 @@
-// Ponte entre o PanicBoard e os serviços de fora: Jira Cloud e agendas (link iCal ou o botão do Google).
+// Ponte entre o PanicBoard e os serviços de fora: Jira Cloud, agendas (link iCal ou o botão do Google) e a IA (Gemini, com a chave de cada pessoa).
 // O navegador não consegue chamar esses serviços direto (eles não liberam CORS) e não deve ver os tokens:
 // esta função guarda o segredo, testa a conexão antes de salvar e só devolve os dados. Nada é escrito no Jira.
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.118.0';
@@ -212,7 +212,7 @@ async function googleConcluir(db: SupabaseClient, uid: string, c: Record<string,
 
 /* ---------- ações ---------- */
 
-interface Linha { id: string; tipo: 'jira' | 'agenda'; nome: string; config: Record<string, string>; segredo: string }
+interface Linha { id: string; tipo: 'jira' | 'agenda' | 'ia'; nome: string; config: Record<string, string>; segredo: string }
 
 async function minhas(db: SupabaseClient, uid: string, tipo: Linha['tipo']): Promise<Linha[]> {
   const { data, error } = await db.from('integracoes').select('id, tipo, nome, config, segredo').eq('user_id', uid).eq('tipo', tipo).order('criado');
@@ -226,7 +226,7 @@ const limparSite = (v: string) => v.trim().toLowerCase().replace(/^https?:\/\//,
  * Jira: um e-mail pode estar em vários Jiras (várias empresas). Uma conexão por endereço, todas com o mesmo token,
  * e cada endereço é testado antes. Sem token, usa o já salvo para o mesmo e-mail.
  */
-async function salvarJira(db: SupabaseClient, uid: string, s: (k: string) => string) {
+async function salvarJira(db: SupabaseClient, uid: string, s: (k: string) => string, c: Record<string, unknown>) {
   const sites = [...new Set(s('sites').split(/[\s,;]+/).map(limparSite).filter(Boolean))];
   if (!sites.length) throw new Falha('Escreva o endereço do Jira, como empresa.atlassian.net.');
   const ruim = sites.find((x) => !SITE.test(x));
@@ -237,15 +237,18 @@ async function salvarJira(db: SupabaseClient, uid: string, s: (k: string) => str
   const token = s('segredo') || ja[0]?.segredo || '';
   if (!token) throw new Falha('Cole o token de API do Jira.');
   const jql = s('jql') || JQL_PADRAO;
+  // "só alguns projetos": cada Jira tem a sua JQL, porque a chave de um projeto não existe nos outros Jiras
+  const jqls = c.jqls && typeof c.jqls === 'object' ? c.jqls as Record<string, unknown> : {};
+  const jqlDe = (site: string) => String(jqls[site] ?? '').trim() || jql;
   const novos = sites.filter((x) => !ja.some((l) => l.config.site === x));
   if (!novos.length) throw new Falha(sites.length === 1 ? 'Esse Jira já está conectado.' : 'Esses Jiras já estão conectados.');
   // testa todos antes de guardar qualquer um
   const linhas = await Promise.all(novos.map(async (site) => {
-    const j: Jira = { site, email, token, jql };
+    const j: Jira = { site, email, token, jql: jqlDe(site) };
     try {
       const eu = await chamarJira(j, '/rest/api/3/myself');
       await tarefasDoJira(j, 1); // a busca também precisa funcionar
-      return { user_id: uid, tipo: 'jira' as const, nome: site, config: { site, email, jql, quem: String(eu.displayName ?? email) }, segredo: token };
+      return { user_id: uid, tipo: 'jira' as const, nome: site, config: { site, email, jql: jqlDe(site), quem: String(eu.displayName ?? email) }, segredo: token };
     } catch (e) {
       if (e instanceof Falha && novos.length > 1) throw new Falha(`${site}: ${e.message}`, e.status);
       throw e;
@@ -258,7 +261,8 @@ async function salvarJira(db: SupabaseClient, uid: string, s: (k: string) => str
 
 async function salvar(db: SupabaseClient, uid: string, c: Record<string, unknown>) {
   const s = (k: string) => String(c[k] ?? '').trim();
-  if (c.tipo === 'jira') return salvarJira(db, uid, s);
+  if (c.tipo === 'jira') return salvarJira(db, uid, s, c);
+  if (c.tipo === 'ia') return salvarIa(db, uid, s('segredo'));
   if (c.tipo !== 'agenda') throw new Falha('Tipo de integração desconhecido.');
   const link = linkPermitido(s('segredo')).toString();
   await lerIcs(link);
@@ -268,6 +272,155 @@ async function salvar(db: SupabaseClient, uid: string, c: Record<string, unknown
     .select('id, tipo, nome, config, criado');
   if (error) throw error;
   return { integracoes: data };
+}
+
+/** os projetos que a conta vê em cada Jira, para escolher quais tarefas trazer; sem token, usa o já salvo para o e-mail */
+async function jiraProjetos(db: SupabaseClient, uid: string, c: Record<string, unknown>) {
+  const s = (k: string) => String(c[k] ?? '').trim();
+  const sites = [...new Set(s('sites').split(/[\s,;]+/).map(limparSite).filter(Boolean))].slice(0, 10);
+  const ruim = sites.find((x) => !SITE.test(x));
+  if (!sites.length || ruim) throw new Falha(ruim ? `${ruim} não é um endereço do Jira Cloud (como empresa.atlassian.net).` : 'Escreva o endereço do Jira.');
+  const email = s('email');
+  const token = s('segredo') || (await minhas(db, uid, 'jira')).find((l) => l.config.email?.toLowerCase() === email.toLowerCase())?.segredo || '';
+  if (!email || !token) throw new Falha('Preencha o e-mail e o token para ver os projetos.');
+  const lista = await Promise.all(sites.map(async (site) => {
+    try {
+      const projetos: { chave: string; nome: string }[] = [];
+      let inicio = 0, ultima = false;
+      while (!ultima && projetos.length < 300) {
+        const u = new URL('/rest/api/3/project/search', `https://${site}`);
+        u.searchParams.set('startAt', String(inicio));
+        u.searchParams.set('maxResults', '50');
+        u.searchParams.set('orderBy', 'name');
+        const d = await chamarJira({ site, email, token, jql: '' }, u);
+        for (const p of d.values ?? []) if (p?.key) projetos.push({ chave: String(p.key), nome: String(p.name ?? p.key) });
+        inicio += (d.values ?? []).length;
+        ultima = d.isLast !== false || !(d.values ?? []).length;
+      }
+      return { site, projetos };
+    } catch (e) {
+      return { site, erro: e instanceof Falha ? e.message : 'Não consegui falar com o Jira.' };
+    }
+  }));
+  return { sites: lista };
+}
+
+/* ---------- IA (Gemini) ---------- */
+// Cada pessoa usa a própria chave do Gemini (aistudio.google.com), guardada no "segredo" como os tokens.
+// A IA só sugere: criar, editar ou excluir demanda volta como proposta e o app aplica quando a pessoa confirma.
+
+const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+const MODELO_IA = () => Deno.env.get('GEMINI_MODELO') || 'gemini-3.8-flash';
+const STATUS_IA = ['backlog', 'fazer', 'fazendo', 'revisao', 'feito'];
+const PRIO_IA = ['alta', 'media', 'baixa'];
+const FERRAMENTAS = [
+  {
+    type: 'function', name: 'criar_demanda', description: 'Cria uma demanda (tarefa) no quadro.',
+    parameters: {
+      type: 'object',
+      properties: {
+        titulo: { type: 'string', description: 'O que precisa ser feito, curto.' },
+        projeto: { type: 'string', description: 'id do projeto, um dos ids da lista de projetos.' },
+        prazo: { type: 'string', description: 'Data e hora no formato ISO 8601 com fuso, ou vazio para sem prazo.' },
+        prioridade: { type: 'string', enum: PRIO_IA },
+        status: { type: 'string', enum: STATUS_IA },
+        descricao: { type: 'string', description: 'Detalhes, se a pessoa deu.' },
+      },
+      required: ['titulo', 'projeto'],
+    },
+  },
+  {
+    type: 'function', name: 'editar_demanda', description: 'Muda campos de uma demanda que já existe. Mande só o que muda.',
+    parameters: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'O código da demanda, como FN-12.' },
+        titulo: { type: 'string' },
+        prazo: { type: 'string', description: 'ISO 8601 com fuso; texto vazio tira o prazo.' },
+        prioridade: { type: 'string', enum: PRIO_IA },
+        status: { type: 'string', enum: STATUS_IA },
+        descricao: { type: 'string' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    type: 'function', name: 'excluir_demanda', description: 'Exclui uma demanda do quadro.',
+    parameters: { type: 'object', properties: { id: { type: 'string', description: 'O código da demanda.' } }, required: ['id'] },
+  },
+];
+const INSTRUCAO = [
+  'Você é o assistente do PanicBoard, um quadro de demandas pessoal. Responda em português do Brasil, curto e direto.',
+  'Use só os dados do quadro que vêm na mensagem. Não invente demandas, códigos nem projetos.',
+  'Para criar, editar ou excluir demandas, chame as funções; a pessoa confere e confirma antes de aplicar. Diga em uma frase o que vai propor.',
+  'Use o id do projeto da lista. Se o projeto não estiver claro, pergunte antes de criar.',
+  'Prazos relativos ("amanhã", "sexta") partem da data e hora de agora informadas, no fuso informado.',
+].join(' ');
+
+async function chamarGemini(chave: string, corpo: Record<string, unknown>) {
+  const r = await fetch(GEMINI, {
+    method: 'POST',
+    headers: { 'x-goog-api-key': chave, 'Content-Type': 'application/json', 'Api-Revision': '2026-05-20' },
+    body: JSON.stringify({ model: MODELO_IA(), store: false, ...corpo }),
+    signal: AbortSignal.timeout(60_000),
+  });
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 429) throw new Falha('A IA atingiu o limite de uso da sua chave do Gemini. Espere um pouco e tente de novo.', 429);
+  if (r.status === 401 || r.status === 403 || (r.status === 400 && /api.?key/i.test(JSON.stringify(d)))) {
+    throw new Falha('O Google recusou a chave do Gemini. Confira a chave em Integrações.', 400);
+  }
+  if (!r.ok) {
+    console.error('gemini', r.status, JSON.stringify(d).slice(0, 500));
+    throw new Falha(`O Gemini respondeu ${r.status}. Tente de novo em alguns minutos.`, 502);
+  }
+  return d as { steps?: Record<string, unknown>[]; output_text?: string };
+}
+
+/** o texto da resposta: os passos de texto do modelo (o formato de cada passo pode variar; pega o que for texto) */
+function textoDaResposta(d: { steps?: Record<string, unknown>[]; output_text?: string }) {
+  if (typeof d.output_text === 'string' && d.output_text.trim()) return d.output_text.trim();
+  const partes: string[] = [];
+  for (const p of d.steps ?? []) {
+    if (['function_call', 'thought', 'user_input', 'function_result'].includes(String(p.type))) continue;
+    if (typeof p.text === 'string') partes.push(p.text);
+    if (typeof p.content === 'string') partes.push(p.content);
+    if (Array.isArray(p.content)) for (const c of p.content) if (c && typeof c.text === 'string') partes.push(c.text);
+  }
+  return partes.join('\n').trim();
+}
+
+async function salvarIa(db: SupabaseClient, uid: string, chave: string) {
+  if (!chave || chave.length > 500 || /\s/.test(chave)) throw new Falha('Cole a chave de API do Gemini.');
+  await chamarGemini(chave, { input: 'Responda só: ok' });
+  const { error: e1 } = await db.from('integracoes').delete().eq('user_id', uid).eq('tipo', 'ia');
+  if (e1) throw e1;
+  const { data, error } = await db.from('integracoes')
+    .insert({ user_id: uid, tipo: 'ia', nome: 'Gemini', config: { modelo: MODELO_IA() }, segredo: chave })
+    .select('id, tipo, nome, config, criado');
+  if (error) throw error;
+  return { integracoes: data };
+}
+
+async function ia(db: SupabaseClient, uid: string, c: Record<string, unknown>) {
+  const [linha] = await minhas(db, uid, 'ia');
+  if (!linha) throw new Falha('Conecte a IA em Integrações, com a sua chave do Gemini.');
+  const contexto = String(c.contexto ?? '').slice(0, 40_000);
+  const mensagens = (Array.isArray(c.mensagens) ? c.mensagens : []).slice(-12)
+    .map((m) => ({ quem: m?.quem === 'ia' ? 'Assistente' : 'Pessoa', texto: String(m?.texto ?? '').slice(0, 2000) }))
+    .filter((m) => m.texto.trim());
+  if (!mensagens.length || mensagens.at(-1)!.quem !== 'Pessoa') throw new Falha('Escreva o que você precisa.');
+  const conversa = mensagens.map((m) => `${m.quem}: ${m.texto}`).join('\n');
+  const d = await chamarGemini(linha.segredo, {
+    system_instruction: INSTRUCAO,
+    input: [{ type: 'user_input', content: `${contexto}\n\nConversa (a última mensagem é o pedido de agora):\n${conversa}` }],
+    tools: FERRAMENTAS,
+  });
+  const nomes = new Set(FERRAMENTAS.map((f) => f.name));
+  const acoes = (d.steps ?? [])
+    .filter((p) => p.type === 'function_call' && nomes.has(String(p.name)))
+    .map((p) => ({ nome: String(p.name), args: (p.arguments && typeof p.arguments === 'object' ? p.arguments : {}) as Record<string, unknown> }))
+    .slice(0, 20);
+  return { texto: textoDaResposta(d), acoes };
 }
 
 async function jira(db: SupabaseClient, uid: string) {
@@ -310,6 +463,8 @@ Deno.serve(async (req) => {
     switch (corpo.acao) {
       case 'salvar': return json(await salvar(db, data.user.id, corpo));
       case 'jira': return json(await jira(db, data.user.id));
+      case 'jira-projetos': return json(await jiraProjetos(db, data.user.id, corpo));
+      case 'ia': return json(await ia(db, data.user.id, corpo));
       case 'agenda': return json(await agenda(db, data.user.id, corpo));
       case 'google-inicio': return json(await googleInicio(data.user.id, String(corpo.volta ?? '')));
       case 'google-concluir': return json(await googleConcluir(db, data.user.id, corpo));

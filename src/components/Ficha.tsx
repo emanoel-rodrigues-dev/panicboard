@@ -215,12 +215,15 @@ export function Ficha({ alvo, onFechar, registrarPendente }: Props) {
           <p className="field__error" id="f-titulo-erro" hidden={!erroTitulo}>Escreva um título para a demanda.</p>
         </div>
         {existente?.origem ? (
+          <>
           <div className="campo" data-jira-desc="">
             <p className="ficha__rotulo">Descrição no Jira</p>
             {existente.origem.base.descricao
               ? <p className="ficha__jira-desc">{existente.origem.base.descricao}</p>
               : <p className="ficha__salvo">Sem descrição no Jira.</p>}
           </div>
+          <NotasJira key={existente.id} id={existente.id} notas={existente.origem.notas ?? ''} />
+          </>
         ) : (
           <div className="campo">
             <label htmlFor="f-desc">Detalhes técnicos</label>
@@ -320,5 +323,21 @@ function BlocoJira({ o }: { o: OrigemJira }) {
       )}
       <p className="ficha__jira-nota">Título e descrição vêm do Jira. Projeto, status, prazo e passos daqui ficam só no PanicBoard.</p>
     </section>
+  );
+}
+
+/** anotações da pessoa no card do Jira: guardadas junto da origem, que a sincronização preserva */
+function NotasJira({ id, notas }: { id: string; notas: string }) {
+  const { atualizar } = useApp();
+  const [v, setV] = useState(notas);
+  const salvar = () => {
+    if (v === notas) return;
+    atualizar((s) => ({ ...s, itens: s.itens.map((i) => (i.id === id && i.origem ? { ...i, origem: { ...i.origem, notas: v } } : i)) }));
+  };
+  return (
+    <div className="campo">
+      <label htmlFor="f-notas">Minhas notas</label>
+      <textarea id="f-notas" className="ficha__desc" rows={2} value={v} placeholder="Só aqui no PanicBoard: o Jira não vê." onChange={(e) => setV(e.target.value)} onBlur={salvar} />
+    </div>
   );
 }

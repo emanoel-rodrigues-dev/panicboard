@@ -7,6 +7,7 @@ import { useNotificacoes } from './app/notificacoes';
 import { Aviso } from './components/Aviso';
 import { Dica } from './components/Dica';
 import { Ficha, type AlvoFicha } from './components/Ficha';
+import { Assistente } from './components/Assistente';
 import { Integracoes as GavetaIntegracoes } from './components/Integracoes';
 import { Nav, nomeTema, proximoTema, rotuloRelogio, type Tema } from './components/Nav';
 import { Projetos, type Editando } from './components/Projetos';
@@ -240,6 +241,7 @@ export function App({ repo, imagens, inicial, avisoInicial, conta, integracoes }
           ? <GavetaIntegracoes key={`integracoes-${abertura}`} onFechar={fecharFicha} />
           : <Ficha key={ficha.tipo === 'item' ? ficha.id : 'novo'} alvo={ficha} onFechar={fecharFicha} registrarPendente={(fn) => { pendente.current = fn; }} />)}
       </aside>
+      {conta && integracoes && <Assistente />}
       <Tabbar />
       <Aviso {...aviso} onAcao={() => { aviso.acao?.fn(); setAviso((a) => ({ ...a, on: false })); }} />
       <Dica />

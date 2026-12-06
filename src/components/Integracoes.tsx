@@ -1,13 +1,19 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { useApp } from '../app/contexto';
-import type { Integracao } from '../data/integracoes';
+import type { Integracao, ProjetosDoJira } from '../data/integracoes';
 import { CORES } from '../domain/projetos';
 import { dur, H } from '../domain/tempo';
 import { Ico, vars } from './Icone';
 
 const JQL_DICA = 'Em branco: as tarefas atribuídas a você que não estão concluídas, mais as concluídas nas últimas 2 semanas.';
 const LINK_TOKEN = 'https://id.atlassian.com/manage-profile/security/api-tokens';
+const LINK_GEMINI = 'https://aistudio.google.com/apikey';
+const JQL_MINHAS = 'assignee = currentUser() AND (statusCategory != Done OR updated >= -14d) ORDER BY updated DESC';
+type Quais = 'minhas' | 'projetos' | 'jql';
+const QUAIS: [Quais, string][] = [['minhas', 'Minhas tarefas'], ['projetos', 'Só alguns projetos'], ['jql', 'JQL']];
+/** as minhas tarefas só dos projetos marcados */
+const jqlDosProjetos = (chaves: string[]) => `project in (${chaves.map((k) => `"${k}"`).join(', ')}) AND ${JQL_MINHAS}`;
 
 /** o formulário que acabou de abrir fica abaixo da lista: a gaveta rola até os botões dele */
 const mostrar = (seletor: string, reduz: boolean) => document.querySelector(seletor)?.scrollIntoView({ block: 'nearest', behavior: reduz ? 'auto' : 'smooth' });
@@ -15,17 +21,18 @@ const mostrar = (seletor: string, reduz: boolean) => document.querySelector(sele
 export function Integracoes({ onFechar }: { onFechar: () => void }) {
   const { integracoes, conexoes, t, deslocamentoH } = useApp();
   const agora = t - deslocamentoH * H;
-  const [abrindo, setAbrindo] = useState<'jira' | 'agenda' | null>(null);
+  const [abrindo, setAbrindo] = useState<'jira' | 'agenda' | 'ia' | null>(null);
   const lista = conexoes.lista ?? [];
   const jiras = lista.filter((i) => i.tipo === 'jira');
   const agendas = lista.filter((i) => i.tipo === 'agenda');
+  const ias = lista.filter((i) => i.tipo === 'ia');
   return (
     <div className="ficha" data-integracoes="">
       <div className="ficha__cab">
         <p className="ficha__id">Integrações</p>
         <button className="ficha__fechar" type="button" data-fechar="" aria-label="Fechar" onClick={onFechar}><Ico nome="fechar" /></button>
       </div>
-      <h2 id="gaveta-h" className="ficha__h">Jira e agenda</h2>
+      <h2 id="gaveta-h" className="ficha__h">Jira, agenda e IA</h2>
       {!integracoes ? (
         <p className="ficha__salvo">As integrações precisam da sua conta no Supabase: os tokens ficam guardados lá, fora do navegador. O README mostra como ligar.</p>
       ) : (
@@ -52,6 +59,14 @@ export function Integracoes({ onFechar }: { onFechar: () => void }) {
             {abrindo === 'agenda'
               ? <FormAgenda n={agendas.length} onFim={() => setAbrindo(null)} />
               : conexoes.lista !== null && <BotoesAgenda temAgenda={agendas.length > 0} onLink={() => setAbrindo('agenda')} />}
+          </section>
+          <section className="campo integ" aria-labelledby="integ-ia-h">
+            <h3 id="integ-ia-h" className="campo__rot">IA</h3>
+            <p className="ficha__salvo">O botão de IA no canto da tela cria, edita e exclui demandas e responde perguntas sobre o quadro. Usa a sua chave do Gemini, e nada muda sem você aplicar.</p>
+            {ias.map((a) => <LinhaIntegracao key={a.id} i={a} />)}
+            {abrindo === 'ia'
+              ? <FormIa onFim={() => setAbrindo(null)} />
+              : conexoes.lista !== null && <div className="ficha__acoes"><button className={`btn ${ias.length ? 'btn--secondary' : 'btn--primary'}`} type="button" data-conectar-ia="" onClick={() => setAbrindo('ia')}>{ias.length ? 'Trocar a chave' : 'Conectar a IA'}</button></div>}
           </section>
         </>
       )}
@@ -93,7 +108,7 @@ function LinhaIntegracao({ i, erro }: { i: Integracao; erro?: string }) {
     try {
       await integracoes!.remover(i.id);
       await conexoes.recarregar();
-      avisar(i.tipo === 'jira' ? `${i.nome} desconectado. As demandas que já vieram continuam no quadro.` : `Agenda ${i.nome} removida.`);
+      avisar(i.tipo === 'jira' ? `${i.nome} desconectado. As demandas que já vieram continuam no quadro.` : i.tipo === 'ia' ? 'IA desconectada. A chave foi apagada.' : `Agenda ${i.nome} removida.`);
     } catch (e) {
       avisar(e instanceof Error ? e.message : 'Não consegui remover.');
       setRemovendo(false); setConfirmando(false);
@@ -105,6 +120,7 @@ function LinhaIntegracao({ i, erro }: { i: Integracao; erro?: string }) {
         <p className="integ__nome">{i.tipo === 'agenda' && <span className="ptag__dot" />}{i.nome}</p>
         {i.tipo === 'jira' && <p className="ficha__salvo">{`Como ${i.config.quem ?? i.config.email}`}</p>}
         {i.tipo === 'agenda' && <p className="ficha__salvo">{i.config.fonte === 'google' ? 'Pelo Google, só leitura' : 'Pelo link iCal'}</p>}
+        {i.tipo === 'ia' && <p className="ficha__salvo">{`Com a sua chave, modelo ${i.config.modelo ?? 'padrão'}`}</p>}
         {i.tipo === 'jira' && <p className="ficha__salvo integ__jql">{i.config.jql}</p>}
         {erro && <p className="field__error">{erro}</p>}
       </div>
@@ -118,9 +134,23 @@ function FormJira({ onFim }: { onFim: () => void }) {
   const jiras = (conexoes.lista ?? []).filter((i) => i.tipo === 'jira');
   // conectando outro Jira com o mesmo e-mail: o token já salvo serve, não precisa colar de novo
   const [d, setD] = useState({ email: jiras[0]?.config.email ?? '', segredo: '', jql: '' });
+  const [quais, setQuais] = useState<Quais>('minhas');
+  const [projetos, setProjetos] = useState<ProjetosDoJira[] | null>(null);
+  const [marcados, setMarcados] = useState<Record<string, string[]>>({});
+  const [buscando, setBuscando] = useState(false);
   // um campo por Jira: o botão ao lado acrescenta o próximo
   const [sites, setSites] = useState(['']);
-  const mudarSite = (n: number, v: string) => { setSites((s) => s.map((x, k) => (k === n ? v : x))); setErro(''); };
+  const mudarSite = (n: number, v: string) => { setSites((s) => s.map((x, k) => (k === n ? v : x))); setErro(''); setProjetos(null); };
+  const buscarProjetos = async () => {
+    if (!sites.some((x) => x.trim()) || !d.email.trim() || (!d.segredo.trim() && !tokenSalvo)) { setErro('Preencha o endereço, o e-mail e o token para ver os projetos.'); return; }
+    setBuscando(true); setErro('');
+    try {
+      setProjetos(await integracoes!.jiraProjetos({ sites: sites.join('\n'), email: d.email, segredo: d.segredo }));
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Não consegui ler os projetos.');
+    } finally { setBuscando(false); }
+  };
+  const marcar = (site: string, chave: string, sim: boolean) => setMarcados((m) => ({ ...m, [site]: sim ? [...(m[site] ?? []), chave] : (m[site] ?? []).filter((k) => k !== chave) }));
   const maisUm = () => { flushSync(() => setSites((s) => [...s, ''])); document.querySelector<HTMLElement>(`#j-site-${sites.length}`)?.focus(); };
   const tirar = (n: number) => { flushSync(() => setSites((s) => s.filter((_, k) => k !== n))); document.querySelector<HTMLElement>(`#j-site-${Math.max(0, n - 1)}`)?.focus(); };
   const tokenSalvo = jiras.some((j) => j.config.email?.toLowerCase() === d.email.trim().toLowerCase());
@@ -131,9 +161,16 @@ function FormJira({ onFim }: { onFim: () => void }) {
   const salvar = async (e: FormEvent) => {
     e.preventDefault();
     if (!sites.some((x) => x.trim()) || !d.email.trim() || (!d.segredo.trim() && !tokenSalvo)) { setErro('Preencha o endereço, o e-mail e o token.'); return; }
+    const comProjetos = Object.entries(marcados).filter(([, ks]) => ks.length);
+    if (quais === 'projetos' && !comProjetos.length) { setErro('Marque pelo menos um projeto.'); return; }
+    if (quais === 'jql' && !d.jql.trim()) { setErro('Escreva a JQL ou escolha outra opção.'); return; }
     setSalvando(true);
     try {
-      const novas = await integracoes!.salvar({ tipo: 'jira', ...d, sites: sites.join('\n') });
+      const jql = quais === 'jql' ? d.jql : '';
+      const jqls = quais === 'projetos' ? Object.fromEntries(comProjetos.map(([site, ks]) => [site, jqlDosProjetos(ks)])) : undefined;
+      // "só alguns projetos": conecta só os Jiras que têm projeto marcado
+      const alvo = quais === 'projetos' ? comProjetos.map(([site]) => site).join('\n') : sites.join('\n');
+      const novas = await integracoes!.salvar({ tipo: 'jira', ...d, jql, jqls, sites: alvo });
       await conexoes.recarregar();
       avisar(`${novas.length === 1 ? `Jira ${novas[0].nome} conectado` : `${novas.length} Jiras conectados`}. Lendo as tarefas…`);
       onFim();
@@ -164,16 +201,41 @@ function FormJira({ onFim }: { onFim: () => void }) {
       </div>
       <div className="campo">
         <label htmlFor="j-token">Token de API</label>
-        <input id="j-token" type="password" value={d.segredo} autoComplete="off" spellCheck={false} aria-describedby="j-token-dica" placeholder={tokenSalvo ? 'Em branco, usa o token já salvo' : undefined} onChange={(e) => mudar('segredo', e.target.value)} />
+        <input id="j-token" className="segredo" value={d.segredo} autoComplete="off" spellCheck={false} aria-describedby="j-token-dica" placeholder={tokenSalvo ? 'Em branco, usa o token já salvo' : undefined} onChange={(e) => mudar('segredo', e.target.value)} />
         <p className="ficha__salvo" id="j-token-dica">{tokenSalvo
           ? 'Já tem um token salvo para este e-mail: deixe em branco para usar o mesmo.'
           : <>Crie em <a className="link" href={LINK_TOKEN} target="_blank" rel="noopener noreferrer">id.atlassian.com, em Tokens de API</a>, com o botão <b>Criar token de API</b> (o comum, sem escopos). Um token serve para os Jiras da sua conta. Fica guardado no seu Supabase e só é usado para ler.</>}</p>
       </div>
-      <div className="campo">
-        <label htmlFor="j-jql">Quais tarefas (JQL, opcional)</label>
-        <input id="j-jql" value={d.jql} autoComplete="off" spellCheck={false} aria-describedby="j-jql-dica" placeholder="project = PORTAL AND assignee = currentUser()" onChange={(e) => mudar('jql', e.target.value)} />
-        <p className="ficha__salvo" id="j-jql-dica">{JQL_DICA}</p>
-      </div>
+      <fieldset className="campo" data-quais="">
+        <legend>Quais tarefas</legend>
+        <div className="seg seg--status">
+          {QUAIS.map(([q, nome]) => <label key={q}><input type="radio" name="quais" value={q} checked={quais === q} onChange={() => { setQuais(q); setErro(''); if (q === 'projetos' && !projetos) void buscarProjetos(); }} /><span>{nome}</span></label>)}
+        </div>
+        {quais === 'minhas' && <p className="ficha__salvo">{JQL_DICA}</p>}
+        {quais === 'projetos' && (buscando ? <p className="ficha__salvo" aria-live="polite">Lendo os projetos do Jira…</p> : projetos?.map((p) => (
+          <div key={p.site} className="integ__projetos" data-projetos-site={p.site}>
+            <p className="ficha__salvo">{p.site}</p>
+            {p.erro ? <p className="field__error">{p.erro}</p> : !p.projetos?.length ? <p className="ficha__salvo">Nenhum projeto visível para essa conta.</p> : (
+              <div className="opcoes">
+                {p.projetos.map((x) => (
+                  <label key={x.chave} className="opc opc--prio">
+                    <input type="checkbox" checked={(marcados[p.site] ?? []).includes(x.chave)} onChange={(e) => marcar(p.site, x.chave, e.target.checked)} />
+                    <span>{`${x.nome} (${x.chave})`}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
+        )))}
+        {quais === 'projetos' && <p className="ficha__salvo">As suas tarefas, só dos projetos marcados. Jira sem projeto marcado fica de fora.</p>}
+        {quais === 'jql' && (
+          <>
+            <label className="sr" htmlFor="j-jql">JQL</label>
+            <input id="j-jql" value={d.jql} autoComplete="off" spellCheck={false} placeholder="project = PORTAL AND assignee = currentUser()" onChange={(e) => mudar('jql', e.target.value)} />
+            <p className="ficha__salvo">A mesma JQL vale para todos os endereços acima.</p>
+          </>
+        )}
+      </fieldset>
       {erro && <p className="field__error" role="alert">{erro}</p>}
       <div className="ficha__acoes">
         <button className="btn btn--primary" type="submit" disabled={salvando}>{salvando ? 'Testando a conexão…' : 'Conectar'}</button>
@@ -233,6 +295,42 @@ function FormAgenda({ n, onFim }: { n: number; onFim: () => void }) {
       {erro && <p className="field__error" role="alert">{erro}</p>}
       <div className="ficha__acoes">
         <button className="btn btn--primary" type="submit" disabled={salvando}>{salvando ? 'Abrindo a agenda…' : 'Adicionar'}</button>
+        <button className="btn btn--secondary" type="button" onClick={onFim}>Cancelar</button>
+      </div>
+    </form>
+  );
+}
+
+function FormIa({ onFim }: { onFim: () => void }) {
+  const { integracoes, conexoes, avisar, reduz } = useApp();
+  const [chave, setChave] = useState('');
+  const [erro, setErro] = useState('');
+  const [salvando, setSalvando] = useState(false);
+  useEffect(() => { mostrar('[data-form-ia] .ficha__acoes', reduz); document.querySelector<HTMLElement>('#ia-chave')?.focus({ preventScroll: true }); }, [reduz]);
+  const salvar = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!chave.trim()) { setErro('Cole a chave de API do Gemini.'); return; }
+    setSalvando(true);
+    try {
+      await integracoes!.salvar({ tipo: 'ia', segredo: chave.trim() });
+      await conexoes.recarregar();
+      avisar('IA conectada. Use o botão no canto da tela.');
+      onFim();
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Não consegui conectar a IA.');
+      setSalvando(false);
+    }
+  };
+  return (
+    <form className="integ__form" data-form-ia="" noValidate onSubmit={(e) => void salvar(e)}>
+      <div className="campo">
+        <label htmlFor="ia-chave">Chave de API do Gemini</label>
+        <input id="ia-chave" className="segredo" value={chave} autoComplete="off" spellCheck={false} aria-describedby="ia-chave-dica" onChange={(e) => { setChave(e.target.value); setErro(''); }} />
+        <p className="ficha__salvo" id="ia-chave-dica">Crie em <a className="link" href={LINK_GEMINI} target="_blank" rel="noopener noreferrer">aistudio.google.com, em API keys</a>. Fica guardada no seu Supabase e só a função do PanicBoard usa. O que você pergunta vai para o Google junto com um resumo do quadro.</p>
+      </div>
+      {erro && <p className="field__error" role="alert">{erro}</p>}
+      <div className="ficha__acoes">
+        <button className="btn btn--primary" type="submit" disabled={salvando}>{salvando ? 'Testando a chave…' : 'Conectar'}</button>
         <button className="btn btn--secondary" type="button" onClick={onFim}>Cancelar</button>
       </div>
     </form>

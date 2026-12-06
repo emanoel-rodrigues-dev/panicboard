@@ -34,6 +34,8 @@ export interface OrigemJira {
   base: CamposJira;
   /** o que o Jira mostra da tarefa, só para ler aqui (ausente nas trazidas antes disso) */
   info?: InfoJira;
+  /** anotações da pessoa no card do Jira: ficam só aqui, a sincronização não mexe */
+  notas?: string;
 }
 
 export interface InfoJira {

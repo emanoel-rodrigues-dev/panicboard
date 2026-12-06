@@ -185,6 +185,13 @@ describe('o que o Jira mostra da tarefa', () => {
     expect(atualizadas).toEqual([]);
     expect(i.historico).toHaveLength(1);
   });
+
+  it('as minhas notas continuam depois de sincronizar de novo', () => {
+    const { estado } = sync();
+    const comNotas = { ...estado, itens: estado.itens.map((x) => (x.id === 'PORTAL-7' ? { ...x, origem: { ...x.origem!, notas: 'falar com a Ana' } } : x)) };
+    const { estado: S2 } = sync(comNotas, [tarefa('PORTAL-7', { summary: 'Outro título', assignee: { displayName: 'Bia' } })], T + H);
+    expect(S2.itens.find((x) => x.id === 'PORTAL-7')!.origem!.notas).toBe('falar com a Ana');
+  });
 });
 
 describe('projetos do Jira sem repetir', () => {
