@@ -310,7 +310,7 @@ async function jiraProjetos(db: SupabaseClient, uid: string, c: Record<string, u
 // A IA só sugere: criar, editar ou excluir demanda volta como proposta e o app aplica quando a pessoa confirma.
 
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/interactions';
-const MODELO_IA = () => Deno.env.get('GEMINI_MODELO') || 'gemini-3.8-flash';
+const MODELO_IA = () => Deno.env.get('GEMINI_MODELO') || 'gemini-3.5-flash';
 const STATUS_IA = ['backlog', 'fazer', 'fazendo', 'revisao', 'feito'];
 const PRIO_IA = ['alta', 'media', 'baixa'];
 const FERRAMENTAS = [
@@ -364,6 +364,19 @@ async function chamarGemini(chave: string, corpo: Record<string, unknown>) {
     body: JSON.stringify({ model: MODELO_IA(), store: false, ...corpo }),
     signal: AbortSignal.timeout(60_000),
   });
+  return await respostaGemini(r) as { steps?: Record<string, unknown>[]; output_text?: string };
+}
+
+/** só confere a chave (lista de modelos), sem gerar resposta: não depende de o modelo estar lento ou sobrecarregado */
+async function validarChaveGemini(chave: string) {
+  const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', {
+    headers: { 'x-goog-api-key': chave },
+    signal: AbortSignal.timeout(20_000),
+  });
+  await respostaGemini(r);
+}
+
+async function respostaGemini(r: Response) {
   const d = await r.json().catch(() => ({}));
   if (r.status === 429) throw new Falha('A IA atingiu o limite de uso da sua chave do Gemini. Espere um pouco e tente de novo.', 429);
   if (r.status === 401 || r.status === 403 || (r.status === 400 && /api.?key/i.test(JSON.stringify(d)))) {
@@ -373,7 +386,7 @@ async function chamarGemini(chave: string, corpo: Record<string, unknown>) {
     console.error('gemini', r.status, JSON.stringify(d).slice(0, 500));
     throw new Falha(`O Gemini respondeu ${r.status}. Tente de novo em alguns minutos.`, 502);
   }
-  return d as { steps?: Record<string, unknown>[]; output_text?: string };
+  return d;
 }
 
 /** o texto da resposta: os passos de texto do modelo (o formato de cada passo pode variar; pega o que for texto) */
@@ -391,7 +404,7 @@ function textoDaResposta(d: { steps?: Record<string, unknown>[]; output_text?: s
 
 async function salvarIa(db: SupabaseClient, uid: string, chave: string) {
   if (!chave || chave.length > 500 || /\s/.test(chave)) throw new Falha('Cole a chave de API do Gemini.');
-  await chamarGemini(chave, { input: 'Responda só: ok' });
+  await validarChaveGemini(chave);
   const { error: e1 } = await db.from('integracoes').delete().eq('user_id', uid).eq('tipo', 'ia');
   if (e1) throw e1;
   const { data, error } = await db.from('integracoes')
